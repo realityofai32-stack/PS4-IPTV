@@ -1121,7 +1121,7 @@ namespace {
             language.options = {i18n::nativeName(i18n::Language::English), i18n::nativeName(i18n::Language::Turkish), i18n::nativeName(i18n::Language::Spanish)};
             language.choice = [&s] { return s.language == "tr" ? 1 : s.language == "es" ? 2 : 0; };
             language.setChoice = [this, &s](int i) {
-                std::string code = i == 1 ? "tr" : i == 2 ? "es" : "en";
+                std::string code = i == 1 ? "tr" : i == 2 ? "es" : "en"; // i18n-exempt: persisted locale identifiers, not visible UI text
                 if (code == s.language) {
                     return;
                 }
