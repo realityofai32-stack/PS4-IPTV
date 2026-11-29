@@ -83,6 +83,21 @@ llvm_tool() {
 }
 export CC="$(llvm_tool clang)" CXX="$(llvm_tool clang++)" AS="$(llvm_tool clang)" LD="$(llvm_tool ld.lld)" AR="$(llvm_tool llvm-ar)"
 export RANLIB="$(llvm_tool llvm-ranlib)" NM="$(llvm_tool llvm-nm)" STRIP="$(llvm_tool llvm-strip)"
+# FFmpeg archive commands can exceed the Windows command-line limit when passed hundreds of object files.
+# Use an LLVM response file so llvm-ar receives the complete list instead of a truncated final filename.
+REAL_AR="$AR"
+AR_WRAPPER="$SRC_ROOT/llvm-ar-response-wrapper.sh"
+cat > "$AR_WRAPPER" <<'ARWRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+rsp="${SRC_ROOT:?}/ar-args-$.rsp"
+trap 'rm -f "$rsp"' EXIT
+printf '"%s"\n' "$@" > "$rsp"
+"$REAL_AR" "@$rsp"
+ARWRAPPER
+chmod +x "$AR_WRAPPER"
+export REAL_AR SRC_ROOT
+export AR="$AR_WRAPPER"
 ARCH="--target=x86_64-pc-freebsd12-elf"
 export CFLAGS="$ARCH -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -O2 -fPIC -funwind-tables"
 export CFLAGS="$CFLAGS -isysroot $OPENORBIS -isystem $OPENORBIS/include -I$OPENORBIS/usr/include"
