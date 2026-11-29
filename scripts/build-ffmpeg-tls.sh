@@ -39,9 +39,12 @@ if [[ "${1:-}" != "--force" && -f "$STAMP" && "$(cat "$STAMP")" == "$RECIPE_ID" 
     exit 0
 fi
 
-for p in "$OPENORBIS/link.x" "$LLVM/clang" "$OPENORBIS/usr/lib/libmbedtls.a" "$OPENORBIS/usr/include/mbedtls/ssl.h"; do
+for p in "$OPENORBIS/link.x" "$OPENORBIS/usr/lib/libmbedtls.a" "$OPENORBIS/usr/include/mbedtls/ssl.h"; do
     [[ -e "$p" ]] || { echo "missing $p - see docs/linux-build.md" >&2; exit 1; }
 done
+[[ -e "$LLVM/clang" || -e "$LLVM/clang.exe" ]] || {
+    echo "missing LLVM clang (including .exe) in $LLVM - see docs/linux-build.md" >&2; exit 1;
+}
 
 if [[ ! -f "$ARCHIVE" ]]; then
     echo "downloading FFmpeg 5.0 source"
