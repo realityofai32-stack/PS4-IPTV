@@ -30,8 +30,19 @@ $cl += " /I`"$RepoRoot\external\pplay-reference\libcross2d\include`""
 function Invoke-TestBuild([string] $name, [string[]] $sources) {
     $obj = Join-Path $Out "obj-$name"
     New-Item -ItemType Directory -Force $obj | Out-Null
-    $src = ($sources | ForEach-Object { "`"$_`"" }) -join ' '
-    cmd /c "$env_prefix && $cl /Fe`"$Out\$name.exe`" /Fo`"$obj\\`" $src"
+    # The full production test target exceeds cmd.exe's command-line limit when every source is
+    # passed inline. MSVC supports response files; keep one quoted argument per line instead.
+    $rsp = Join-Path $Out "$name.rsp"
+    $args = @(
+        '/nologo', '/std:c++17', '/EHsc', '/W4', '/WX', '/O2', '/utf-8',
+        '/D_CRT_SECURE_NO_WARNINGS',
+        "/I`"$RepoRoot\external\pplay-reference\libcross2d\include`"",
+        "/Fe`"$Out\$name.exe`"",
+        "/Fo`"$obj\\`""
+    )
+    $args += $sources | ForEach-Object { "`"$_`"" }
+    [System.IO.File]::WriteAllLines($rsp, $args, [System.Text.UTF8Encoding]::new($false))
+    cmd /c "$env_prefix && cl @`"$rsp`""
     if ($LASTEXITCODE -ne 0) { throw "$name build failed" }
 }
 
