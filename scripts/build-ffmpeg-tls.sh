@@ -56,16 +56,30 @@ tar xJf "$ARCHIVE" -C "$SRC_ROOT"
 cd "$SRC_ROOT/ffmpeg-5.0"
 
 # pkg-config: equivalent of PacBrew's openorbis-pkg-config wrapper (same mapping as cmake/ps4-linux.cmake)
+# pkgconf is bundled as a Windows executable by setup-toolchain.ps1 and as a native
+# binary on Linux. Prefer the project-local copy, then fall back to PATH.
+PKGCONF="$TC/pkgconf/pkgconf"
+if [[ -x "$PKGCONF.exe" ]]; then PKGCONF="$PKGCONF.exe"; fi
+if [[ ! -x "$PKGCONF" ]]; then PKGCONF="$(command -v pkgconf || command -v pkgconf.exe || true)"; fi
+[[ -n "$PKGCONF" ]] || { echo "pkgconf not found" >&2; exit 1; }
+
 cat > "$SRC_ROOT/openorbis-pkg-config" <<EOF
 #!/bin/sh
 PKG_CONFIG_DIR= PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$OPENORBIS/usr/lib/pkgconfig" \\
-PKG_CONFIG_SYSROOT_DIR="$TC/pacbrew" exec /usr/bin/pkgconf --static "\$@"
+PKG_CONFIG_SYSROOT_DIR="$TC/pacbrew" exec "$PKGCONF" --static "\$@"
 EOF
 chmod +x "$SRC_ROOT/openorbis-pkg-config"
 
-# ps4vars.sh (PacBrew ps4-openorbis-vars 1.1-3) with the project-local paths
-export CC="$LLVM/clang" CXX="$LLVM/clang++" AS="$LLVM/clang" LD="$LLVM/ld.lld" AR="$LLVM/llvm-ar"
-export RANLIB="$LLVM/llvm-ranlib" NM="$LLVM/llvm-nm" STRIP="$LLVM/llvm-strip"
+# ps4vars.sh (PacBrew ps4-openorbis-vars 1.1-3) with the project-local paths.
+# On Windows, the bundled LLVM tools carry the .exe suffix.
+llvm_tool() {
+    if [[ -x "$LLVM/$1" ]]; then printf '%s' "$LLVM/$1"
+    elif [[ -x "$LLVM/$1.exe" ]]; then printf '%s' "$LLVM/$1.exe"
+    else echo "missing LLVM tool: $LLVM/$1" >&2; exit 1
+    fi
+}
+export CC="$(llvm_tool clang)" CXX="$(llvm_tool clang++)" AS="$(llvm_tool clang)" LD="$(llvm_tool ld.lld)" AR="$(llvm_tool llvm-ar)"
+export RANLIB="$(llvm_tool llvm-ranlib)" NM="$(llvm_tool llvm-nm)" STRIP="$(llvm_tool llvm-strip)"
 ARCH="--target=x86_64-pc-freebsd12-elf"
 export CFLAGS="$ARCH -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -O2 -fPIC -funwind-tables"
 export CFLAGS="$CFLAGS -isysroot $OPENORBIS -isystem $OPENORBIS/include -I$OPENORBIS/usr/include"
