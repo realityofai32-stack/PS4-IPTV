@@ -144,26 +144,16 @@ done
 
 make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
 
-# Repair any libavcodec members omitted by the Windows response-file archiver invocation.
-# llvm-ar stores member basenames, so compare each compiled object's basename against the archive table.
-# Batch the repair into one response-file call rather than invoking llvm-ar once per object.
-archive_members="$SRC_ROOT/libavcodec-archive-members.txt"
-"$AR" t libavcodec/libavcodec.a > "$archive_members"
-missing_objects=()
-while IFS= read -r -d '' object; do
-    member="${object##*/}"
-    if ! grep -Fqx "$member" "$archive_members"; then
-        echo "libavcodec archive is missing $member; queuing $object"
-        missing_objects+=("$object")
-    fi
-done < <(find libavcodec -type f -name '*.o' -print0)
-
-if (("${#missing_objects[@]}" > 0)); then
-    echo "Repairing libavcodec.a with ${#missing_objects[@]} missing object(s)"
-    "$AR" rcsD libavcodec/libavcodec.a "${missing_objects[@]}"
-fi
-rm -f "$archive_members"
-
+# Rebuild libavcodec.a from the complete object list. Do not use "ar r" to repair by
+# basename: FFmpeg has different objects with identical basenames in subdirectories (for example
+# x86 SIMD objects), and ar r replaces an existing member with the same basename. That can silently
+# remove the object which defines an assembly symbol. "ar q" appends members, including duplicate
+# basenames, so every configured object is retained. Use a response file via AR_WRAPPER to avoid
+# Windows command-line length limits.
+mapfile -d '' codec_objects < <(find libavcodec -type f -name '*.o' -print0 | sort -z)
+(("${#codec_objects[@]}" > 0)) || { echo "no libavcodec object files found" >&2; exit 1; }
+rm -f libavcodec/libavcodec.a
+"$AR" qcD libavcodec/libavcodec.a "${codec_objects[@]}"
 # Rebuild archive symbol indexes and verify required FFmpeg symbols before installation.
 for archive in libavutil/libavutil.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
     [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
