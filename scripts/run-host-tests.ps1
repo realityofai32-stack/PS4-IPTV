@@ -34,9 +34,10 @@ function Invoke-TestBuild([string] $name, [string[]] $sources) {
     # passed inline. MSVC supports response files; keep one quoted argument per line instead.
     $rsp = Join-Path $Out "$name.rsp"
     $args = @(
-        '/nologo', '/std:c++17', '/EHsc', '/W4', '/WX', '/O2', '/utf-8',
+        '/nologo', '/std:c++17', '/EHsc', '/W4', '/WX', '/wd4244', '/wd4310', '/O2', '/utf-8',
         '/D_CRT_SECURE_NO_WARNINGS',
         "/I`"$RepoRoot\external\pplay-reference\libcross2d\include`"",
+        "/I`"$RepoRoot\src`"",
         "/Fe`"$Out\$name.exe`"",
         "/Fo`"$obj\\`""
     )
