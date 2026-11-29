@@ -145,24 +145,38 @@ done
 make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
 
 # Repair any libavcodec members omitted by the Windows response-file archiver invocation.
-# llvm-ar stores member basenames, so compare each compiled object basename against the archive table.
-# This specifically guards against a response-file argument being silently dropped on Windows.
+# llvm-ar stores member basenames, so compare each compiled object's basename against the archive table.
+# Batch the repair into one response-file call rather than invoking llvm-ar once per object.
+archive_members="$SRC_ROOT/libavcodec-archive-members.txt"
+"$AR" t libavcodec/libavcodec.a > "$archive_members"
+missing_objects=()
 while IFS= read -r -d '' object; do
     member="${object##*/}"
-    if ! "$AR" t libavcodec/libavcodec.a | grep -Fqx "$member"; then
-        echo "libavcodec archive is missing $member; adding $object"
-        "$AR" rcsD libavcodec/libavcodec.a "$object"
+    if ! grep -Fqx "$member" "$archive_members"; then
+        echo "libavcodec archive is missing $member; queuing $object"
+        missing_objects+=("$object")
     fi
 done < <(find libavcodec -type f -name '*.o' -print0)
+
+if (("${#missing_objects[@]}" > 0)); then
+    echo "Repairing libavcodec.a with ${#missing_objects[@]} missing object(s)"
+    "$AR" rcsD libavcodec/libavcodec.a "${missing_objects[@]}"
+fi
+rm -f "$archive_members"
 
 # Rebuild archive symbol indexes and verify required FFmpeg symbols before installation.
 for archive in libavutil/libavutil.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
     [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
     "$RANLIB" "$archive"
 done
+"$RANLIB" libavcodec/libavcodec.a
 
+# Avoid piping llvm-nm into grep -q: grep may close the pipe early and trigger an LLVM
+# "IO failure on output stream" crash on Windows, which would look like a missing symbol.
+defined_symbols="$SRC_ROOT/libavcodec-defined-symbols.txt"
+"$NM" -g --defined-only libavcodec/libavcodec.a > "$defined_symbols"
 for symbol in avcodec_alloc_context3 ff_amv_decoder; do
-    if ! "$NM" -g --defined-only libavcodec/libavcodec.a | grep -Fq "$symbol"; then
+    if ! grep -Fq "$symbol" "$defined_symbols"; then
         echo "FFmpeg archive validation failed: libavcodec.a does not define $symbol after ranlib" >&2
         echo "Archive member count: $("$AR" t libavcodec/libavcodec.a | wc -l)" >&2
         echo "Relevant archive members:" >&2
@@ -171,14 +185,17 @@ for symbol in avcodec_alloc_context3 ff_amv_decoder; do
         for object in libavcodec/options.o libavcodec/avcodec.o libavcodec/amv.o; do
             if [[ -f "$object" ]]; then
                 echo "--- $object" >&2
-                "$NM" -g --defined-only "$object" | grep -F "$symbol" >&2 || true
+                "$NM" -g --defined-only "$object" > "$SRC_ROOT/diagnostic-object-symbols.txt" || true
+                grep -F "$symbol" "$SRC_ROOT/diagnostic-object-symbols.txt" >&2 || true
             fi
         done
         echo "Matching archive symbols:" >&2
-        "$NM" -g libavcodec/libavcodec.a | grep -F "$symbol" | head -20 >&2 || true
+        grep -F "$symbol" "$defined_symbols" | head -20 >&2 || true
+        rm -f "$defined_symbols" "$SRC_ROOT/diagnostic-object-symbols.txt"
         exit 1
     fi
 done
+rm -f "$defined_symbols"
 
 make --quiet install > "$SRC_ROOT/install.log" 2>&1
 if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
