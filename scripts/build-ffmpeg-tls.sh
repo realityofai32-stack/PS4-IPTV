@@ -92,7 +92,16 @@ cat > "$AR_WRAPPER" <<'ARWRAPPER'
 set -euo pipefail
 rsp="ar-args-${BASHPID}.rsp"
 trap 'rm -f "$rsp"' EXIT
-printf '"%s"\n' "$@" > "$rsp"
+# LLVM response files parse backslashes as escapes in some contexts. FFmpeg's
+# object/archive paths contain no spaces in CI, so normalize Windows separators
+# and write one unquoted argument per line to preserve each path exactly.
+for arg in "$@"; do
+    if [[ "$arg" == *" "* ]]; then
+        echo "llvm-ar response wrapper: argument contains spaces: $arg" >&2
+        exit 2
+    fi
+    printf '%s\n' "${arg//\\//}" >> "$rsp"
+done
 "$REAL_AR" "@$rsp"
 ARWRAPPER
 chmod +x "$AR_WRAPPER"
