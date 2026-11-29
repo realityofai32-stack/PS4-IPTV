@@ -68,7 +68,7 @@ namespace i18n {
     }
 
     const char *nativeName(Language l) {
-        return l == Language::Turkish ? "T\xC3\xBCrk\xC3\xA7" "e" : "English";
+        return l == Language::Turkish ? "T\xC3\xBCrk\xC3\xA7" "e" : l == Language::Spanish ? "Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)" : "English";
     }
 
     const std::string &tr(const char *key) {
