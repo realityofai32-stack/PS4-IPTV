@@ -29,8 +29,11 @@ TEST(privacy_shown_path_keeps_only_the_root) {
     CHECK(!fs::readFile("/usb7/Family Holiday/Kids Birthday.m3u", text, 1024, &err));
     CHECK(err.find("/usb7/[...]") != std::string::npos);
     CHECK(err.find("Family") == std::string::npos && err.find("Kids") == std::string::npos);
+#ifndef _WIN32
+    // This is a POSIX absolute path. On Windows, "/usb7/..." is interpreted relative to the current drive root.
     CHECK(!fs::ensureDir("/usb7/Private Folder/Sub", &err));
     CHECK(err.find("Private") == std::string::npos);
+#endif
     // addresses in the log: inner segments (credentials, an add-on's configuration) and local playlist names hidden
     CHECK_EQ(m3u::logUrl("/data/PS4IPTV/playlists/Family Favourites.m3u"), std::string("[local playlist]"));
     std::string addon = m3u::logUrl("https://addon.example.com/eyJ0b2tlbiI6ImV4YW1wbGV0b2tlbiJ9/manifest.json");
