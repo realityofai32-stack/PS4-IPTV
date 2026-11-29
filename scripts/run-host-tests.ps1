@@ -55,7 +55,7 @@ Invoke-TestBuild 'app_tests' @(
     "$s\images\image_key.cpp", "$s\images\disk_cache.cpp", "$s\images\image_decode.cpp",
     "$s\images\image_scheduler.cpp", "$s\images\image_pipeline.cpp", "$s\core\format.cpp",
     "$s\player\tracks.cpp", "$s\player\display.cpp", "$s\i18n\i18n.cpp", "$s\i18n\strings_en.cpp",
-    "$s\i18n\strings_tr.cpp", "$s\downloads\download_model.cpp", "$s\downloads\part_file.cpp",
+    "$s\i18n\strings_tr.cpp", "$s\i18n\strings_es.cpp", "$s\downloads\download_model.cpp", "$s\downloads\part_file.cpp",
     "$s\downloads\download_manager.cpp", "$s\app\offline.cpp", "$s\app\auto_next.cpp",
     "$s\player\protocols.cpp", "$s\platform\keyboard_logic.cpp", "$s\core\hash.cpp", "$s\iptv\stalker.cpp",
     "$s\media\local_media.cpp", "$s\player\subtitle_font.cpp", "$s\player\mpv_log_filter.cpp", "$s\network\http_policy.cpp",
