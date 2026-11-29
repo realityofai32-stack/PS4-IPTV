@@ -1,5 +1,5 @@
 // Localization checks (run in every host test build):
-//   - English and Türkçe have exactly the same keys, no duplicates, no blank text, the same {n} placeholders,
+//   - English, Türkçe and Español have exactly the same keys, no duplicates, no blank text, the same {n} placeholders,
 //     valid UTF-8; plural keys come in .one / .other pairs
 //   - every key the source code refers to exists (string literals of the key namespaces, i18n::count keys and
 //     the few keys built at run time)
@@ -128,11 +128,13 @@ namespace {
 }
 
 TEST(i18n_tables_complete_and_consistent) {
-    int dupEn = 0, dupTr = 0;
+    int dupEn = 0, dupTr = 0, dupEs = 0;
     auto en = asMap(Language::English, dupEn);
     auto tr = asMap(Language::Turkish, dupTr);
+    auto es = asMap(Language::Spanish, dupEs);
     CHECK_EQ(dupEn, 0);
     CHECK_EQ(dupTr, 0);
+    CHECK_EQ(dupEs, 0);
     CHECK(en.size() > 400);
     int missing = 0, extra = 0, blank = 0, badPlaceholders = 0, badUtf8 = 0;
     for (const auto &e: en) {
@@ -153,7 +155,7 @@ TEST(i18n_tables_complete_and_consistent) {
             extra++;
         }
     }
-    for (const auto *m: {&en, &tr}) {
+    for (const auto *m: {&en, &tr, &es}) {
         for (const auto &e: *m) {
             if (e.second.find_first_not_of(" \t\n") == std::string::npos) {
                 std::printf("  blank text: %s\n", e.first.c_str());
