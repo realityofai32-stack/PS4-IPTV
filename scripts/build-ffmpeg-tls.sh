@@ -143,6 +143,26 @@ for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP
 done
 
 make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
+
+# Rebuild every archive symbol index explicitly before installation. The Windows
+# llvm-ar response-file path has previously produced archives that linked with
+# unresolved symbols despite a successful FFmpeg make; ranlib makes the index
+# deterministic and the checks below distinguish a bad index from missing members.
+for archive in libavutil/libavutil.a libavcodec/libavcodec.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
+    [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
+    "$RANLIB" "$archive"
+done
+
+for symbol in avcodec_alloc_context3 ff_amv_decoder; do
+    if ! "$NM" -g --defined-only libavcodec/libavcodec.a | grep -Eq "[[:space:]][Tt][[:space:]]+$symbol$"; then
+        echo "FFmpeg archive validation failed: libavcodec.a does not define $symbol after ranlib" >&2
+        echo "Archive member count: $("$AR" t libavcodec/libavcodec.a | wc -l)" >&2
+        echo "First archive members:" >&2
+        "$AR" t libavcodec/libavcodec.a | head -40 >&2
+        exit 1
+    fi
+done
+
 make --quiet install > "$SRC_ROOT/install.log" 2>&1
 if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
 rm -rf "$PREFIX/share"
