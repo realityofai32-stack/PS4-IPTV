@@ -155,6 +155,24 @@ TEST(i18n_tables_complete_and_consistent) {
             extra++;
         }
     }
+    for (const auto &e: en) {
+        auto it = es.find(e.first);
+        if (it == es.end()) {
+            std::printf("  missing in Spanish: %s\n", e.first.c_str());
+            missing++;
+            continue;
+        }
+        if (placeholders(e.second) != placeholders(it->second)) {
+            std::printf("  placeholders differ in Spanish: %s\n", e.first.c_str());
+            badPlaceholders++;
+        }
+    }
+    for (const auto &e: es) {
+        if (en.find(e.first) == en.end()) {
+            std::printf("  only in Spanish: %s\n", e.first.c_str());
+            extra++;
+        }
+    }
     for (const auto *m: {&en, &tr, &es}) {
         for (const auto &e: *m) {
             if (e.second.find_first_not_of(" \t\n") == std::string::npos) {
@@ -233,6 +251,14 @@ TEST(i18n_runtime_behaviour) {
     CHECK(i18n::fromCode("de") == Language::English);
     CHECK(i18n::fromCode("tr") == Language::Turkish);
     CHECK_EQ(std::string(i18n::nativeName(Language::Turkish)), std::string("T\xC3\xBCrk\xC3\xA7" "e"));
+    CHECK(i18n::fromCode("es") == Language::Spanish);
+    CHECK_EQ(std::string(i18n::code(Language::Spanish)), std::string("es"));
+    CHECK_EQ(std::string(i18n::nativeName(Language::Spanish)), std::string("Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)"));
+    i18n::setLanguage(Language::Spanish);
+    CHECK_EQ(i18n::tr("home.live_tv"), std::string("TV en vivo"));
+    CHECK_EQ(i18n::tr("home.downloads"), std::string("Descargas"));
+    CHECK_EQ(i18n::count("home.channels", 2), std::string("2 canales"));
+    i18n::setLanguage(Language::English);
 }
 
 TEST(i18n_every_used_key_exists) {
