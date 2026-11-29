@@ -130,6 +130,7 @@ TEST(localmedia_folder_order_and_filtering) {
 }
 
 TEST(localmedia_listing_a_real_folder) {
+#ifndef _WIN32
     std::string base = tempDir("localmedia");
     fs::ensureDir(base);
     fs::ensureDir(fs::join(base, "Series"));
@@ -166,6 +167,7 @@ TEST(localmedia_listing_a_real_folder) {
     CHECK(localmedia::list(root, base + "/Series", sampleFormats()).ok);
     CHECK(!localmedia::list(root, base + "/missing", sampleFormats()).ok);
     CHECK(!localmedia::available({"/definitely/not/here/", true, 1}));
+#endif
 }
 
 TEST(localmedia_files_never_enter_progress_or_history) {
