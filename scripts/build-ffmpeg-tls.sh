@@ -144,8 +144,19 @@ done
 
 make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
 
+# Repair any libavcodec members omitted by the Windows response-file archiver invocation.
+# llvm-ar stores member basenames, so compare each compiled object basename against the archive table.
+# This specifically guards against a response-file argument being silently dropped on Windows.
+while IFS= read -r -d '' object; do
+    member="${object##*/}"
+    if ! "$AR" t libavcodec/libavcodec.a | grep -Fqx "$member"; then
+        echo "libavcodec archive is missing $member; adding $object"
+        "$AR" rcsD libavcodec/libavcodec.a "$object"
+    fi
+done < <(find libavcodec -type f -name '*.o' -print0)
+
 # Rebuild archive symbol indexes and verify required FFmpeg symbols before installation.
-for archive in libavutil/libavutil.a libavcodec/libavcodec.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
+for archive in libavutil/libavutil.a libavcodec/libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
     [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
     "$RANLIB" "$archive"
 done
