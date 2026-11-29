@@ -90,7 +90,7 @@ AR_WRAPPER="$SRC_ROOT/llvm-ar-response-wrapper.sh"
 cat > "$AR_WRAPPER" <<'ARWRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
-rsp="${SRC_ROOT:?}/ar-args-$.rsp"
+rsp="ar-args-${BASHPID}.rsp"
 trap 'rm -f "$rsp"' EXIT
 printf '"%s"\n' "$@" > "$rsp"
 "$REAL_AR" "@$rsp"
