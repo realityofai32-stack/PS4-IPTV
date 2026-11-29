@@ -118,7 +118,7 @@ for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP
     grep -q "^#define $want 1" config.h || { echo "configure did not enable $want" >&2; exit 1; }
 done
 
-make --quiet -j "$(getconf _NPROCESSORS_ONLN)" > "$SRC_ROOT/make.log" 2>&1 || { tail -40 "$SRC_ROOT/make.log"; exit 1; }
+make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
 make --quiet install > "$SRC_ROOT/install.log" 2>&1
 if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
 rm -rf "$PREFIX/share"
