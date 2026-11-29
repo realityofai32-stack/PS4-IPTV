@@ -144,48 +144,34 @@ done
 
 make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
 
-# Rebuild libavcodec.a from the complete object list. Do not use "ar r" to repair by
-# basename: FFmpeg has different objects with identical basenames in subdirectories (for example
-# x86 SIMD objects), and ar r replaces an existing member with the same basename. That can silently
-# remove the object which defines an assembly symbol. "ar q" appends members, including duplicate
-# basenames, so every configured object is retained. Use a response file via AR_WRAPPER to avoid
-# Windows command-line length limits.
-mapfile -d '' codec_objects < <(find libavcodec -type f -name '*.o' -print0 | sort -z)
-(("${#codec_objects[@]}" > 0)) || { echo "no libavcodec object files found" >&2; exit 1; }
-rm -f libavcodec/libavcodec.a
-"$AR" qcD libavcodec/libavcodec.a "${codec_objects[@]}"
-# Rebuild archive symbol indexes and verify required FFmpeg symbols before installation.
-for archive in libavutil/libavutil.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
-    [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
+# Recreate every FFmpeg static archive from its complete object set. The Windows response-file
+# workaround can otherwise leave members out, and ar's replace operation keys members by basename:
+# FFmpeg contains same-named objects in subdirectories (especially SIMD and filters). Rebuilding
+# with "ar q" preserves all objects, including duplicate basenames, before creating the symbol index.
+for component in avutil avcodec avformat swscale swresample avfilter; do
+    object_dir="$component"
+    archive="$object_dir/lib$component.a"
+    [[ -d "$object_dir" ]] || { echo "FFmpeg object directory missing: $object_dir" >&2; exit 1; }
+    mapfile -d '' component_objects < <(find "$object_dir" -type f -name '*.o' -print0 | sort -z)
+    (("${#component_objects[@]}" > 0)) || { echo "no object files found for $component" >&2; exit 1; }
+    echo "Rebuilding $archive from ${#component_objects[@]} object files"
+    rm -f "$archive"
+    "$AR" qcD "$archive" "${component_objects[@]}"
     "$RANLIB" "$archive"
 done
-"$RANLIB" libavcodec/libavcodec.a
 
-# Avoid piping llvm-nm into grep -q: grep may close the pipe early and trigger an LLVM
-# "IO failure on output stream" crash on Windows, which would look like a missing symbol.
-defined_symbols="$SRC_ROOT/libavcodec-defined-symbols.txt"
-"$NM" -g --defined-only libavcodec/libavcodec.a > "$defined_symbols"
-for symbol in avcodec_alloc_context3 ff_amv_decoder; do
-    if ! grep -Fq "$symbol" "$defined_symbols"; then
-        echo "FFmpeg archive validation failed: libavcodec.a does not define $symbol after ranlib" >&2
-        echo "Archive member count: $("$AR" t libavcodec/libavcodec.a | wc -l)" >&2
-        echo "Relevant archive members:" >&2
-        "$AR" t libavcodec/libavcodec.a | grep -E '(avcodec|options|amv).*\.o' >&2 || true
-        echo "Matching object files:" >&2
-        for object in libavcodec/options.o libavcodec/avcodec.o libavcodec/amv.o; do
-            if [[ -f "$object" ]]; then
-                echo "--- $object" >&2
-                "$NM" -g --defined-only "$object" > "$SRC_ROOT/diagnostic-object-symbols.txt" || true
-                grep -F "$symbol" "$SRC_ROOT/diagnostic-object-symbols.txt" >&2 || true
-            fi
-        done
-        echo "Matching archive symbols:" >&2
-        grep -F "$symbol" "$defined_symbols" | head -20 >&2 || true
-        rm -f "$defined_symbols" "$SRC_ROOT/diagnostic-object-symbols.txt"
+# Capture llvm-nm output to files to avoid the Windows LLVM broken-pipe failure.
+for spec in "avcodec:avcodec_alloc_context3" "avcodec:ff_amv_decoder" "avfilter:ff_vf_ass" "avfilter:ff_vf_scale"; do
+    component="${spec%%:*}"
+    symbol="${spec#*:}"
+    "$NM" -g --defined-only "$component/lib$component.a" > "$SRC_ROOT/defined-symbols.txt"
+    if ! grep -Fq "$symbol" "$SRC_ROOT/defined-symbols.txt"; then
+        echo "FFmpeg archive validation failed: $component/lib$component.a does not define $symbol" >&2
+        rm -f "$SRC_ROOT/defined-symbols.txt"
         exit 1
     fi
 done
-rm -f "$defined_symbols"
+rm -f "$SRC_ROOT/defined-symbols.txt"
 
 make --quiet install > "$SRC_ROOT/install.log" 2>&1
 if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
