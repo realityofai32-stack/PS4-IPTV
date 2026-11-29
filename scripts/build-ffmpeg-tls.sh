@@ -156,7 +156,7 @@ while IFS= read -r -d '' object; do
 done < <(find libavcodec -type f -name '*.o' -print0)
 
 # Rebuild archive symbol indexes and verify required FFmpeg symbols before installation.
-for archive in libavutil/libavutil.a libavcodec/libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
+for archive in libavutil/libavutil.a libavformat/libavformat.a libswscale/libswscale.a libswresample/libswresample.a libavfilter/libavfilter.a; do
     [[ -f "$archive" ]] || { echo "expected FFmpeg archive missing: $archive" >&2; exit 1; }
     "$RANLIB" "$archive"
 done
