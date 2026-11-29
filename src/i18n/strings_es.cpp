@@ -700,13 +700,9 @@ namespace i18n {
             {"settings.subtitle_shadow.desc", "Adds a dark shadow behind the outlined subtitle text, for bright "
                                               "scenes."},
             {"settings.aspect", "Relación de aspecto predeterminada"},
-            {"settings.aspect.desc", "{0}
-
-Forma en que se muestra la imagen al iniciar una película, episodio o canal. Automático / Fuente usa la forma original del video; una relación fija puede estirar o comprimir la imagen, pero no recorta nada. Las Opciones de reproducción permiten cambiarla solo para la reproducción actual."},
+            {"settings.aspect.desc", "{0}\n\nForma en que se muestra la imagen al iniciar una película, episodio o canal. Automático / Fuente usa la forma original del video; una relación fija puede estirar o comprimir la imagen, pero no recorta nada. Las Opciones de reproducción permiten cambiarla solo para la reproducción actual."},
             {"settings.crop", "Recorte predeterminado"},
-            {"settings.crop.desc", "{0}
-
-Ninguno no recorta la imagen. Llenar pantalla ocupa la pantalla sin deformar la imagen y recorta lo que no cabe. Una relación conserva el centro de la imagen con esa forma (por ejemplo, 2.39:1 elimina las barras negras que forman parte del video). Las Opciones de reproducción permiten cambiarlo solo para la reproducción actual."},
+            {"settings.crop.desc", "{0}\n\nNinguno no recorta la imagen. Llenar pantalla ocupa la pantalla sin deformar la imagen y recorta lo que no cabe. Una relación conserva el centro de la imagen con esa forma (por ejemplo, 2.39:1 elimina las barras negras que forman parte del video). Las Opciones de reproducción permiten cambiarlo solo para la reproducción actual."},
             {"settings.zoom.desc", "Amplía la imagen (hasta 150 %) además de la relación de aspecto y el recorte. Las Opciones de reproducción permiten cambiarlo solo para la reproducción actual."},
             {"settings.zoom", "Zoom predeterminado"},
             {"settings.tech_info", "Mostrar información técnica de reproducción"},
@@ -792,10 +788,7 @@ Ninguno no recorta la imagen. Llenar pantalla ocupa la pantalla sin deformar la 
             {"diagnostics.continue", "Continuar a la aplicación"},
             {"diagnostics.restart_lines", "Reiniciar las líneas en vivo"},
             {"diagnostics.build", "Compilación"},
-            {"diagnostics.build.desc", "Versión {0}
-Compilación {1}
-{2}
-{3}"},
+            {"diagnostics.build.desc", "Versión {0}\nCompilación {1}\n{2}\n{3}"},
             {"diagnostics.startup", "Comprobación de inicio"},
             {"diagnostics.startup.ok", "Correcto"},
             {"diagnostics.startup.skipped", "{0} omitidos"},
