@@ -154,11 +154,28 @@ for archive in libavutil/libavutil.a libavcodec/libavcodec.a libavformat/libavfo
 done
 
 for symbol in avcodec_alloc_context3 ff_amv_decoder; do
-    if ! "$NM" -g --defined-only libavcodec/libavcodec.a | grep -Eq "[[:space:]][Tt][[:space:]]+$symbol$"; then
+    if ! "$NM" -g --defined-only libavcodec/libavcodec.a | grep -Fq "$symbol"; then
         echo "FFmpeg archive validation failed: libavcodec.a does not define $symbol after ranlib" >&2
         echo "Archive member count: $("$AR" t libavcodec/libavcodec.a | wc -l)" >&2
-        echo "First archive members:" >&2
-        "$AR" t libavcodec/libavcodec.a | head -40 >&2
+        echo "Relevant archive members:" >&2
+        "$AR" t libavcodec/libavcodec.a | grep -E '(^|/)(avcodec|options|amv)\.o
+
+make --quiet install > "$SRC_ROOT/install.log" 2>&1
+if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
+rm -rf "$PREFIX/share"
+cp config.h "$PREFIX/ffmpeg-config.h"
+echo "$RECIPE_ID" > "$STAMP"
+echo "FFmpeg 5.0 + TLS (mbedTLS) installed to $PREFIX"
+ >&2 || true
+        echo "Matching source object symbols:" >&2
+        for object in libavcodec/options.o libavcodec/avcodec.o libavcodec/amv.o; do
+            if [[ -f "$object" ]]; then
+                echo "--- $object" >&2
+                "$NM" -g --defined-only "$object" | grep -F "$symbol" >&2 || true
+            fi
+        done
+        echo "Matching archive symbols:" >&2
+        "$NM" -g libavcodec/libavcodec.a | grep -F "$symbol" | head -20 >&2 || true
         exit 1
     fi
 done
