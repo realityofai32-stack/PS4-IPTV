@@ -16,7 +16,7 @@ endif ()
 # Settings, Diagnostics, log), the User-Agent, and the PS4 APP_VER / VERSION of param.sfo ("XX.YY": MAJOR as two
 # digits, then MINOR and PATCH as one digit each: 0.3.0 -> 00.30, 0.4.0 -> 00.40, 1.2.3 -> 01.23). APP_VER must
 # grow with every release (the console refuses to install an older APP_VER over a newer one).
-set(APP_VERSION "0.5.1")
+set(APP_VERSION "0.5.2")
 include(cmake/app_version.cmake)
 app_pkg_version("${APP_VERSION}" APP_PKG_VERSION)   # 0.5.1 -> 00.51 (higher than v0.5.0 so the PS4 accepts the update)
 set(APP_TITLE_ID "IPTV00002")      # unique: not PPLA00001 (pPlay), IPTV00001 (old experiment), IPTT00001 (test)
