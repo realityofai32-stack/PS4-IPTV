@@ -138,7 +138,7 @@ sed -i 's|#define HAVE_SYSCTL 1|//#define HAVE_SYSCTL 1|g' config.h
 # paths, so __FILE__ strings carry no host path either (checked below).
 sed -i "s|$TC/|toolchain/|g" config.h
 
-for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP_PROTOCOL CONFIG_HLS_DEMUXER; do
+for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_CRYPTO_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP_PROTOCOL CONFIG_HLS_DEMUXER; do
     grep -q "^#define $want 1" config.h || { echo "configure did not enable $want" >&2; exit 1; }
 done
 
