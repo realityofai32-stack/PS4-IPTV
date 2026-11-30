@@ -125,7 +125,7 @@ command -v nasm >/dev/null || { echo "nasm not found (toolchain/nasm/usr/bin or 
     --disable-programs --disable-debug --disable-doc \
     --disable-avdevice --disable-hwaccels --disable-encoders --disable-muxers \
     --enable-swscale --enable-swresample --enable-network \
-    --disable-protocols --enable-protocol=file,http,https,tls,ftp,tcp,udp,rtmp \
+    --disable-protocols --enable-protocol=file,http,https,tls,crypto,ftp,tcp,udp,rtmp \
     --enable-zlib --enable-bzlib --enable-libass --enable-libfreetype --enable-libfribidi \
     --enable-version3 --enable-mbedtls \
     --cc="$CC" --cxx="$CXX" --nm="$NM" --strip="$STRIP" --ar="$AR" --ranlib="$RANLIB" \
