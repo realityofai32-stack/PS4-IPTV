@@ -123,7 +123,7 @@ std::string SettingsStore::serialize() const {
     root.set("zoom", json::Value::makeInt(display::clampZoom(settings.zoomPercent)));
     root.set("retryDownloads", json::Value::makeBool(settings.retryDownloads));
     root.set("resumeDownloadsOnStart", json::Value::makeBool(settings.resumeDownloadsOnStart));
-    root.set("language", json::Value::makeString(settings.language == "tr" ? "tr" : "en"));
+    root.set("language", json::Value::makeString(settings.language == "tr" ? "tr" : settings.language == "es" ? "es" : "en"));
     root.set("keyboardLayout", json::Value::makeString(settings.keyboardLayout == "us" || settings.keyboardLayout == "tr"
                                                        ? settings.keyboardLayout : "auto"));
     int accent = palette::accentIndex(settings.accentColor.c_str());
@@ -186,7 +186,7 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
     s.resumeDownloadsOnStart = root["resumeDownloadsOnStart"].asBool(s.resumeDownloadsOnStart);
     // the language is only honoured from files written since the Language setting exists (version 2)
     std::string lang = root["version"].asInt(1) >= 2 ? root["language"].asString("en") : "en";
-    s.language = lang == "tr" ? "tr" : "en";
+    s.language = lang == "tr" ? "tr" : lang == "es" ? "es" : "en";
     std::string layout = root["keyboardLayout"].asString("auto");
     s.keyboardLayout = layout == "us" || layout == "tr" ? layout : "auto";
     // optional (added with V7 IPTV): missing or unknown -> the default accent
