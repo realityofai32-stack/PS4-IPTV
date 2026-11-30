@@ -393,6 +393,11 @@ namespace {
             // Options panel must not carry over to Live TV)
             pb.applyOptions(display::mpvOptions(app.settings().get().defaultGeometry(), (int) theme::SCREEN_W,
                                                 (int) theme::SCREEN_H));
+            // Carry the selected HLS bitrate cap across channel changes in this player session.
+            if (pb.available() && pb.backend() && pb.backend()->getHandle()) {
+                int q = mpv_set_property_string(pb.backend()->getHandle(), "hls-bitrate", qualityOption(qualityIndex));
+                if (q < 0) LOG_W("player", "HLS bitrate preference was not accepted by mpv (%d)", q);
+            }
             const LiveChannel &c = channel(index);
             linkToken.cancel();
             if (c.isPlaylist()) {
