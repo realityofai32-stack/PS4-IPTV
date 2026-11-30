@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/es-latam
+      - feature/live-quality-selector
     paths:
       - 'src/**'
       - 'cmake/**'
