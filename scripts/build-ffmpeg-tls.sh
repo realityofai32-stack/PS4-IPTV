@@ -149,7 +149,14 @@ make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; in
 # FFmpeg contains same-named objects in subdirectories (especially SIMD and filters). Rebuilding
 # with "ar q" preserves all objects, including duplicate basenames, before creating the symbol index.
 for component in avutil avcodec avformat swscale swresample avfilter; do
-    object_dir="$component"
+    case "$component" in
+        avutil) object_dir="libavutil" ;;
+        avcodec) object_dir="libavcodec" ;;
+        avformat) object_dir="libavformat" ;;
+        swscale) object_dir="libswscale" ;;
+        swresample) object_dir="libswresample" ;;
+        avfilter) object_dir="libavfilter" ;;
+    esac
     archive="$object_dir/lib$component.a"
     [[ -d "$object_dir" ]] || { echo "FFmpeg object directory missing: $object_dir" >&2; exit 1; }
     mapfile -d '' component_objects < <(find "$object_dir" -type f -name '*.o' -print0 | sort -z)
@@ -164,7 +171,7 @@ done
 for spec in "avcodec:avcodec_alloc_context3" "avcodec:ff_amv_decoder" "avfilter:ff_vf_ass" "avfilter:ff_vf_scale"; do
     component="${spec%%:*}"
     symbol="${spec#*:}"
-    "$NM" -g --defined-only "$component/lib$component.a" > "$SRC_ROOT/defined-symbols.txt"
+    "$NM" -g --defined-only "lib$component/lib$component.a" > "$SRC_ROOT/defined-symbols.txt"
     if ! grep -Fq "$symbol" "$SRC_ROOT/defined-symbols.txt"; then
         echo "FFmpeg archive validation failed: $component/lib$component.a does not define $symbol" >&2
         rm -f "$SRC_ROOT/defined-symbols.txt"
