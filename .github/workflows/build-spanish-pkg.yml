@@ -55,7 +55,7 @@ jobs:
       - name: Upload PS4 package
         uses: actions/upload-artifact@v4
         with:
-          name: v7-player-es-latam-0.5.1
+          name: v7-player-es-latam-0.5.2
           path: build/ps4iptv-release/IV0001-IPTV00002_00-IPTV000020002000.pkg
           if-no-files-found: error
           retention-days: 14
