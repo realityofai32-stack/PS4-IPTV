@@ -57,7 +57,7 @@ struct Settings {
     // offline downloads
     bool retryDownloads = true;          // network loss: retry automatically with backoff
     bool resumeDownloadsOnStart = true;  // interrupted downloads continue when the app starts
-    // application UI language: "en" (default for every installation) or "tr". Never derived from the account,
+    // application UI language: "en" (default for every installation), "tr" or "es". Never derived from the account,
     // provider or region. Files written before format version 2 had no language choice: they get English.
     std::string language = "en";
     // Settings > Appearance > Accent color: a palette::ACCENTS key. Files without it (written before V7 IPTV)
