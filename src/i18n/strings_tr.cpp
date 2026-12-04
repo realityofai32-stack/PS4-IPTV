@@ -1141,6 +1141,7 @@ namespace i18n {
             {"info.source_local", "yerel dosya"},
             {"player.sleep_timer", "Uyku zamanlayıcısı"},
             {"player.sleep_timer_off", "Kapalı"},
+            {"player.sleep_timer_end", "İçerik bitince"},
             {"player.sleep_timer_15", "15 dakika"},
             {"player.sleep_timer_30", "30 dakika"},
             {"player.sleep_timer_60", "60 dakika"},
