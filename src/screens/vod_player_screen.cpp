@@ -1826,7 +1826,7 @@ namespace {
                     if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
                     const char *value = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
                                         : s.hlsQualityIndex == 3 ? "5000000" : "max";
-                    pb.applyOptions({{"hls-bitrate", value}});
+                    app.playback().applyOptions({{"hls-bitrate", value}});
                     break;
                 }
                 case Row::SubtitleSize: {
