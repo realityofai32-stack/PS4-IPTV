@@ -398,8 +398,10 @@ namespace {
                 tr(qualityLabelKey(app.settings().get().hlsQualityIndex)),
                 tr(blackScreenOn ? "player.black_screen_desc_on" : "player.black_screen_desc_off"),
                 tr(sleepTimerMinutes == 0 ? "player.sleep_timer_desc_off" : "player.sleep_timer_desc_active"),
-                tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" : imageEnhancement == 1 ?
-                   "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong"),
+                tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
+                   imageEnhancement == 1 ? "player.image_enhancement_desc_soft" :
+                   imageEnhancement == 2 ? "player.image_enhancement_desc_strong" :
+                   imageEnhancement == 3 ? "player.image_enhancement_desc_cinema" : "player.image_enhancement_desc_vivid"),
                 tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
                    sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep")
             };
@@ -463,12 +465,17 @@ namespace {
 
         void openImageEnhancementChoice() {
             std::vector<std::string> names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
-                                               tr("player.image_enhancement_strong")};
+                                               tr("player.image_enhancement_strong"), tr("player.image_enhancement_cinema"),
+                                               tr("player.image_enhancement_vivid")};
             app.push(screens::makeChoicePicker(app, tr("player.image_enhancement"), names, imageEnhancement, [this](int picked) {
                 if (picked >= 0) {
-                    imageEnhancement = std::min(std::max(picked, 0), 2);
-                    app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
-                                                 {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
+                    imageEnhancement = std::min(std::max(picked, 0), 4);
+                    static const char *contrast[] = {"0", "4", "8", "3", "7"};
+                    static const char *saturation[] = {"0", "4", "10", "-3", "12"};
+                    static const char *gamma[] = {"0", "0", "0", "2", "0"};
+                    app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
+                                                 {"saturation", saturation[imageEnhancement]},
+                                                 {"gamma", gamma[imageEnhancement]}});
                 }
                 openGeometryMenu();
             }));
@@ -633,9 +640,12 @@ namespace {
             // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
             // zapping channels and take effect immediately without reopening the stream.
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
-            const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
-            const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
-            pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
+            static const char *filterContrast[] = {"0", "4", "8", "3", "7"};
+            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12"};
+            static const char *filterGamma[] = {"0", "0", "0", "2", "0"};
+            pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
+                             {"saturation", filterSaturation[imageEnhancement]},
+                             {"gamma", filterGamma[imageEnhancement]}});
             static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
             pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
             const LiveChannel &c = channel(index);
