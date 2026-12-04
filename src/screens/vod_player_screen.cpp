@@ -400,7 +400,7 @@ namespace {
             const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
             pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
             static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
-            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}});
+            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
             // HLS-backed movies / episodes use the same persisted policy as Live TV.
             const char *hlsQuality = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
                                      : s.hlsQualityIndex == 3 ? "5000000" : "max";
@@ -1917,7 +1917,7 @@ namespace {
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
                     static const char *brightness[] = {"0", "-10", "-25", "-40"};
-                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}});
+                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
                     break;
                 }
                 case Row::HlsQuality: {
