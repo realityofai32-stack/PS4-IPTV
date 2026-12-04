@@ -650,6 +650,17 @@ namespace {
             pb.stop();
             const bool wasShown = countdown.visible();
             logEndOfFile(wasShown);
+            // Wait for the real EOF event, never an estimated duration. Preserve auto-play between episodes;
+            // this mode remains active until the series has no next episode to start.
+            if (sleepTimerAtEnd && !(nextIdx >= 0 && autoPlay())) {
+                sleepTimerAtEnd = false;
+                sleepTimerExpired = true;
+                blackScreenOn = true;
+                blackScreen->setVisibility(Visibility::Visible);
+                app.toast(tr("player.sleep_timer_finished"));
+                showEndPanel();
+                return;
+            }
             // the Next Episode card after the end (also when the end came before its window: a reported duration
             // longer than the media, or no duration at all): Auto-play ON counts its 7 s, OFF waits for Play now
             if (countdown.endOfFile(nextIdx >= 0, autoPlay(), app.now())) {
@@ -1760,7 +1771,7 @@ namespace {
                 case Row::HlsQuality:
                     return 4;
                 case Row::SleepTimer:
-                    return 5;
+                    return 6;
                 case Row::ImageEnhancement:
                     return 3;
                 case Row::SubtitlePosition:
@@ -1827,9 +1838,9 @@ namespace {
                 case Row::SleepTimer:
                     title = tr("player.sleep_timer");
                     names = {tr("player.sleep_timer_off"), tr("player.sleep_timer_15"), tr("player.sleep_timer_30"),
-                             tr("player.sleep_timer_60"), tr("player.sleep_timer_90")};
-                    current = sleepTimerMinutes == 0 ? 0 : sleepTimerMinutes == 15 ? 1 : sleepTimerMinutes == 30 ? 2 :
-                              sleepTimerMinutes == 60 ? 3 : 4;
+                             tr("player.sleep_timer_60"), tr("player.sleep_timer_90"), tr("player.sleep_timer_end")};
+                    current = sleepTimerAtEnd ? 5 : sleepTimerMinutes == 0 ? 0 : sleepTimerMinutes == 15 ? 1 :
+                              sleepTimerMinutes == 30 ? 2 : sleepTimerMinutes == 60 ? 3 : 4;
                     break;
                 case Row::ImageEnhancement:
                     title = tr("player.image_enhancement");
@@ -1874,8 +1885,9 @@ namespace {
                     break;
                 }
                 case Row::SleepTimer: {
+                    sleepTimerAtEnd = c == 5;
                     static const int mins[] = {0, 15, 30, 60, 90};
-                    sleepTimerMinutes = mins[std::min(std::max(c, 0), 4)];
+                    sleepTimerMinutes = sleepTimerAtEnd ? 0 : mins[std::min(std::max(c, 0), 4)];
                     sleepTimerExpired = false;
                     sleepDeadline = sleepTimerMinutes == 0 ? 0 : app.now() + sleepTimerMinutes * 60.0;
                     break;
@@ -2124,6 +2136,7 @@ namespace {
         display::Geometry geometry;   // this playback's (starts as the Settings defaults, centred)
         bool blackScreenOn = false;
         bool sleepTimerExpired = false;
+        bool sleepTimerAtEnd = false;
         double sleepDeadline = 0;
         int sleepTimerMinutes = 0;
         int imageEnhancement = 0;
