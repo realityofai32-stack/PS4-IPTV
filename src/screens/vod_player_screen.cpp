@@ -396,9 +396,12 @@ namespace {
             // precise absolute seeks for the resume start (mpv 0.34.1 default, set explicitly against configs)
             pb.applyOptions({{"hr-seek", "default"}});
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
-            const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
-            const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
-            pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
+            static const char *filterContrast[] = {"0", "4", "8", "3", "7"};
+            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12"};
+            static const char *filterGamma[] = {"0", "0", "0", "2", "0"};
+            pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
+                             {"saturation", filterSaturation[imageEnhancement]},
+                             {"gamma", filterGamma[imageEnhancement]}});
             static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
             pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
             // HLS-backed movies / episodes use the same persisted policy as Live TV.
@@ -1910,9 +1913,13 @@ namespace {
                     break;
                 }
                 case Row::ImageEnhancement:
-                    imageEnhancement = std::min(std::max(c, 0), 2);
-                    app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
-                                                 {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
+                    imageEnhancement = std::min(std::max(c, 0), 4);
+                    static const char *contrast[] = {"0", "4", "8", "3", "7"};
+                    static const char *saturation[] = {"0", "4", "10", "-3", "12"};
+                    static const char *gamma[] = {"0", "0", "0", "2", "0"};
+                    app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
+                                                 {"saturation", saturation[imageEnhancement]},
+                                                 {"gamma", gamma[imageEnhancement]}});
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
