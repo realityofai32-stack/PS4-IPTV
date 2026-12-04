@@ -888,6 +888,7 @@ namespace {
             f.now = app.now();
             double duration = tracker.duration() > 0 ? tracker.duration() : pb.duration();
             double position = pendingSeek ? seekTarget : pb.position();
+            f.totalDuration = duration;
             f.remaining = duration > 0 && position >= 0 ? std::max(0.0, duration - position) : -1;
             if (!finished) {
                 logEndApproach(f, position, duration);
