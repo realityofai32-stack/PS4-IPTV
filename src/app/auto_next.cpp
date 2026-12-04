@@ -238,14 +238,14 @@ namespace autonext {
         if (!counting()) {
             return 0;
         }
-        return std::min((int) CARD_SECONDS, std::max(1, (int) std::ceil(CARD_SECONDS - elapsed - 1e-9)));
+        return std::min((int) activeSeconds, std::max(1, (int) std::ceil(activeSeconds - elapsed - 1e-9)));
     }
 
     float Countdown::fraction() const {
         if (!counting()) {
             return 0;
         }
-        return (float) std::min(1.0, std::max(0.0, elapsed / CARD_SECONDS));
+        return (float) std::min(1.0, std::max(0.0, elapsed / activeSeconds));
     }
 
     bool Countdown::update(const Frame &f) {
@@ -253,13 +253,17 @@ namespace autonext {
             return false;
         }
         autoPlay = f.autoPlay;
+        const bool shortEpisode = f.totalDuration > 0 && std::isfinite(f.totalDuration)
+                                  && f.totalDuration <= SHORT_EPISODE_MAX_SECONDS;
+        activeSeconds = shortEpisode ? SHORT_EPISODE_CARD_SECONDS : CARD_SECONDS;
+        const double showWindow = shortEpisode ? SHORT_EPISODE_CARD_SECONDS : f.showRemaining;
         double step = lastNow >= 0 && std::isfinite(f.now - lastNow) ? std::min(MAX_STEP, std::max(0.0, f.now - lastNow)) : 0;
         if (state == Phase::PostPlay) {
             // after the end of file: nothing plays any more, the card's clock runs on its own
             lastNow = f.now;
             if (autoPlay) {
                 elapsed += step;
-                if (elapsed >= CARD_SECONDS - 1e-9) {
+                if (elapsed >= activeSeconds - 1e-9) {
                     state = Phase::Transitioning;
                     return true;
                 }
@@ -272,7 +276,7 @@ namespace autonext {
             return false;
         }
         if (state == Phase::Idle) {
-            if (!f.running || !known || f.remaining > f.showRemaining) {
+            if (!f.running || !known || f.remaining > showWindow) {
                 return false;
             }
             state = Phase::Counting;
@@ -281,7 +285,7 @@ namespace autonext {
             held = false;
             return false;
         }
-        if (known && f.remaining > f.showRemaining + RESET_MARGIN) {
+        if (known && f.remaining > showWindow + RESET_MARGIN) {
             reset();   // seeked back: it may come again at the end
             return false;
         }
@@ -293,7 +297,7 @@ namespace autonext {
         if (!f.paused) {
             elapsed += step;
         }
-        if (elapsed >= CARD_SECONDS - 1e-9) {
+        if (elapsed >= activeSeconds - 1e-9) {
             state = Phase::Transitioning;
             return true;
         }
