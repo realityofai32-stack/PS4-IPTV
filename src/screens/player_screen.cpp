@@ -154,6 +154,8 @@ namespace {
             app.session().livePlayers++;   // a refreshed playlist waits: `list` holds indices into the catalog
             video = new VideoTexture(app.playback().backend(), {theme::SCREEN_W, theme::SCREEN_H});
             add(video);
+            blackScreen = ui::box(this, FloatRect(0, 0, theme::SCREEN_W, theme::SCREEN_H), theme::videoBackground(), 0);
+            blackScreen->setVisibility(Visibility::Hidden);
 
             // top overlay
             namespace P = layout::player;
@@ -265,7 +267,15 @@ namespace {
                 pendingIndex = -1;
                 startChannel(target, false);
             }
-            if (pendingIndex < 0) {
+            if (sleepDeadline > 0 && now >= sleepDeadline && !sleepTimerExpired) {
+                sleepTimerExpired = true;
+                sleepDeadline = 0;
+                blackScreenOn = true;
+                blackScreen->setVisibility(Visibility::Visible);
+                pb.stop();
+                app.toast(tr("player.sleep_timer_finished"));
+            }
+            if (pendingIndex < 0 && !sleepTimerExpired) {
                 supervise(now);
             }
             if (pb.started() && !historyRecorded) {
@@ -377,14 +387,19 @@ namespace {
             std::vector<std::string> names = {
                 tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
                 tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default"),
-                tr("player.hls_quality")
+                tr("player.hls_quality"), tr("player.black_screen"), tr("player.sleep_timer"),
+                tr("player.image_enhancement")
             };
             std::vector<std::string> details = {
                 screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
                 screens::positionName(geometry.posX, true), screens::positionName(geometry.posY, false),
                 tr("geometry.reset_desc"),
                 tr(geometry == app.settings().get().defaultGeometry() ? "options.display_is_default" : "options.display_make_default"),
-                tr(qualityLabelKey(app.settings().get().hlsQualityIndex))
+                tr(qualityLabelKey(app.settings().get().hlsQualityIndex)),
+                tr(blackScreenOn ? "player.black_screen_desc_on" : "player.black_screen_desc_off"),
+                tr(sleepTimerMinutes == 0 ? "player.sleep_timer_desc_off" : "player.sleep_timer_desc_active"),
+                tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" : imageEnhancement == 1 ?
+                   "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong")
             };
             app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
                 if (choice < 0) {
@@ -393,6 +408,14 @@ namespace {
                 }
                 if (choice == 7) {
                     openQualityChoice();
+                } else if (choice == 8) {
+                    blackScreenOn = !blackScreenOn;
+                    blackScreen->setVisibility(blackScreenOn ? Visibility::Visible : Visibility::Hidden);
+                    openGeometryMenu();
+                } else if (choice == 9) {
+                    openSleepTimerChoice();
+                } else if (choice == 10) {
+                    openImageEnhancementChoice();
                 } else if (choice == 5) {
                     geometry = display::defaults();
                     applyGeometry();
@@ -415,6 +438,36 @@ namespace {
                 }
             }, details));
             setOverlay(false);
+        }
+
+        void openSleepTimerChoice() {
+            std::vector<std::string> names = {tr("player.sleep_timer_off"), tr("player.sleep_timer_15"),
+                                              tr("player.sleep_timer_30"), tr("player.sleep_timer_60"),
+                                              tr("player.sleep_timer_90")};
+            int current = sleepTimerMinutes == 0 ? 0 : sleepTimerMinutes == 15 ? 1 : sleepTimerMinutes == 30 ? 2 :
+                          sleepTimerMinutes == 60 ? 3 : 4;
+            app.push(screens::makeChoicePicker(app, tr("player.sleep_timer"), names, current, [this](int picked) {
+                if (picked >= 0) {
+                    static const int mins[] = {0, 15, 30, 60, 90};
+                    sleepTimerMinutes = mins[std::min(std::max(picked, 0), 4)];
+                    sleepTimerExpired = false;
+                    sleepDeadline = sleepTimerMinutes == 0 ? 0 : app.now() + sleepTimerMinutes * 60.0;
+                }
+                openGeometryMenu();
+            }));
+        }
+
+        void openImageEnhancementChoice() {
+            std::vector<std::string> names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
+                                               tr("player.image_enhancement_strong")};
+            app.push(screens::makeChoicePicker(app, tr("player.image_enhancement"), names, imageEnhancement, [this](int picked) {
+                if (picked >= 0) {
+                    imageEnhancement = std::min(std::max(picked, 0), 2);
+                    app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
+                                                 {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
+                }
+                openGeometryMenu();
+            }));
         }
 
         void openQualityChoice() {
@@ -563,6 +616,9 @@ namespace {
             // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
             // zapping channels and take effect immediately without reopening the stream.
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
+            const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
+            const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
+            pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
             const LiveChannel &c = channel(index);
             linkToken.cancel();
             if (c.isPlaylist()) {
@@ -1217,6 +1273,12 @@ namespace {
         double lastRefresh = 0;
 
         VideoTexture *video;
+        RectangleShape *blackScreen;
+        bool blackScreenOn = false;
+        bool sleepTimerExpired = false;
+        double sleepDeadline = 0;
+        int sleepTimerMinutes = 0;
+        int imageEnhancement = 0;
         RectangleShape *top;
         RectangleShape *bottom;
         RectangleShape *centre;
