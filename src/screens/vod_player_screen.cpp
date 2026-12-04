@@ -383,6 +383,10 @@ namespace {
             // precise absolute seeks for the resume start (mpv 0.34.1 default, set explicitly against configs)
             pb.applyOptions({{"hr-seek", "default"}});
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
+            // HLS-backed movies / episodes use the same persisted policy as Live TV.
+            const char *hlsQuality = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
+                                     : s.hlsQualityIndex == 3 ? "5000000" : "max";
+            pb.applyOptions({{"hls-bitrate", hlsQuality}});
             const VodItem &it = item();
             std::string container = it.extension.empty() ? "VOD" : it.extension;
             for (auto &c: container) {
@@ -1383,6 +1387,7 @@ namespace {
             PositionY,
             ResetGeometry,
             DisplayDefault, // the current aspect / crop / zoom become the Settings defaults
+            HlsQuality,
             BackRow
         };
 
@@ -1518,6 +1523,12 @@ namespace {
                     detail = tr(same ? "options.display_is_default" : "options.display_make_default");
                     break;
                 }
+                case Row::HlsQuality: {
+                    static const char *keys[] = {"player.quality_max", "player.quality_min", "player.quality_2mbps", "player.quality_5mbps"};
+                    name = tr("player.hls_quality");
+                    detail = tr(keys[std::min(std::max(s.hlsQualityIndex, 0), 3)]);
+                    break;
+                }
                 case Row::AudioTrack:
                 case Row::SubtitleTrack: {
                     if (pi.trackId == 0) {
@@ -1593,7 +1604,7 @@ namespace {
             } else if (level == MENU_VIDEO) {
                 panelTitle->setText(tr("options.video"));
                 for (Row r: {Row::Aspect, Row::Crop, Row::Zoom, Row::PositionX, Row::PositionY, Row::ResetGeometry,
-                             Row::DisplayDefault}) {
+                             Row::DisplayDefault, Row::HlsQuality}) {
                     panelItems.push_back({r, 0});
                 }
             } else {
@@ -1687,6 +1698,7 @@ namespace {
                 case Row::PositionY:
                 case Row::SubtitleSize:
                 case Row::SubtitlePosition:
+                case Row::HlsQuality:
                     return ui::OptionKind::Choice;
                 case Row::SubtitleShadow:
                 case Row::TechInfo:
@@ -1709,6 +1721,8 @@ namespace {
                     return 2 * display::POSITION_STEPS + 1;
                 case Row::SubtitleSize:
                     return 3;
+                case Row::HlsQuality:
+                    return 4;
                 case Row::SubtitlePosition:
                     return 2;
                 default:
@@ -1765,6 +1779,11 @@ namespace {
                     }
                     current = app.settings().get().subtitleSize;
                     break;
+                case Row::HlsQuality:
+                    title = tr("player.hls_quality");
+                    names = {tr("player.quality_max"), tr("player.quality_min"), tr("player.quality_2mbps"), tr("player.quality_5mbps")};
+                    current = app.settings().get().hlsQualityIndex;
+                    break;
                 default:
                     return false;
             }
@@ -1799,6 +1818,15 @@ namespace {
                     int p = std::min(std::max(c - display::POSITION_STEPS, -display::POSITION_STEPS), display::POSITION_STEPS);
                     (row == Row::PositionX ? geometry.posX : geometry.posY) = p;
                     applyGeometry();
+                    break;
+                }
+                case Row::HlsQuality: {
+                    s.hlsQualityIndex = std::min(3, std::max(0, c));
+                    std::string err;
+                    if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
+                    const char *value = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
+                                        : s.hlsQualityIndex == 3 ? "5000000" : "max";
+                    pb.applyOptions({{"hls-bitrate", value}});
                     break;
                 }
                 case Row::SubtitleSize: {
@@ -1890,6 +1918,16 @@ namespace {
                         }
                     }
                     app.toast(tr("options.display_saved"), ToastKind::Success);
+                    break;
+                case Row::HlsQuality:
+                    s.hlsQualityIndex = (s.hlsQualityIndex + (delta > 0 ? 1 : 3)) % 4;
+                    {
+                        std::string err;
+                        if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
+                        const char *value = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
+                                            : s.hlsQualityIndex == 3 ? "5000000" : "max";
+                        pb.applyOptions({{"hls-bitrate", value}});
+                    }
                     break;
                 case Row::SubtitleSize:
                     s.subtitleSize = std::min(2, std::max(0, s.subtitleSize + delta));
