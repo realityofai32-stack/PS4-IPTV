@@ -1139,6 +1139,15 @@ namespace i18n {
             {"localmedia.usb_denied_meta", "Erişim yok"},
             {"player.local_file", "Yerel dosya"},
             {"info.source_local", "yerel dosya"},
+            {"player.sleep_timer", "Uyku zamanlayıcısı"},
+            {"player.sleep_timer_off", "Kapalı"},
+            {"player.sleep_timer_15", "15 dakika"},
+            {"player.sleep_timer_30", "30 dakika"},
+            {"player.sleep_timer_60", "60 dakika"},
+            {"player.sleep_timer_90", "90 dakika"},
+            {"player.sleep_timer_desc_off", "Zamanlayıcı kapalı"},
+            {"player.sleep_timer_desc_active", "Süre dolunca oynatma durdurulur"},
+            {"player.sleep_timer_finished", "Zamanlayıcı sona erdi; oynatma durduruldu"},
     };
 
     extern const size_t STRINGS_TR_COUNT = sizeof(STRINGS_TR) / sizeof(STRINGS_TR[0]);
