@@ -81,6 +81,25 @@ namespace {
                                                               : stability::FormatSetting::Auto;
     }
 
+    // HLS variant selection. The numeric limits are bit/s, as defined by mpv 0.34.1.
+    const char *qualityOption(int index) {
+        switch (index) {
+            case 1: return "min";
+            case 2: return "2000000";
+            case 3: return "5000000";
+            default: return "max";
+        }
+    }
+
+    const char *qualityLabel(int index) {
+        switch (index) {
+            case 1: return "Mínima disponible";
+            case 2: return "Hasta 2 Mbps";
+            case 3: return "Hasta 5 Mbps";
+            default: return "Máxima disponible";
+        }
+    }
+
     // i18n-exempt-begin: English status names for the log
     const char *statusName(stability::Status s) {
         switch (s) {
@@ -357,20 +376,24 @@ namespace {
         void openGeometryMenu() {
             std::vector<std::string> names = {
                 tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
-                tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default")
+                tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default"),
+                "Calidad HLS"
             };
             std::vector<std::string> details = {
                 screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
                 screens::positionName(geometry.posX, true), screens::positionName(geometry.posY, false),
                 tr("geometry.reset_desc"),
-                tr(geometry == app.settings().get().defaultGeometry() ? "options.display_is_default" : "options.display_make_default")
+                tr(geometry == app.settings().get().defaultGeometry() ? "options.display_is_default" : "options.display_make_default"),
+                qualityLabel(qualityIndex)
             };
             app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
                 if (choice < 0) {
                     setOverlay(true);
                     return;
                 }
-                if (choice == 5) {
+                if (choice == 7) {
+                    openQualityChoice();
+                } else if (choice == 5) {
                     geometry = display::defaults();
                     applyGeometry();
                     app.toast(tr("geometry.reset_done"));
@@ -392,6 +415,21 @@ namespace {
                 }
             }, details));
             setOverlay(false);
+        }
+
+        void openQualityChoice() {
+            std::vector<std::string> names = {
+                "Máxima disponible", "Mínima disponible", "Hasta 2 Mbps", "Hasta 5 Mbps"
+            };
+            app.push(screens::makeChoicePicker(app, "Calidad HLS", names, qualityIndex, [this](int picked) {
+                if (picked >= 0) {
+                    qualityIndex = std::min(std::max(picked, 0), 3);
+                    // Reopen the current channel so the selected HLS variant limit is applied before loading.
+                    open();
+                    app.toast("Calidad HLS: " + std::string(qualityLabel(qualityIndex)));
+                }
+                openGeometryMenu();
+            }));
         }
 
         void openGeometryChoice(int choice) {
@@ -516,6 +554,11 @@ namespace {
         void open() {
             Playback &pb = app.playback();
             pb.applyOptions(stability::mpvOptions(preset));
+            // Set the HLS variant-selection policy before loading the channel. TS streams and HLS playlists
+            // without alternate variants may ignore this setting.
+            if (pb.backend() != nullptr && pb.backend()->isAvailable()) {
+                mpv_set_property_string(pb.backend()->getHandle(), "options/hls-bitrate", qualityOption(qualityIndex));
+            }
             // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
             // zapping channels and take effect immediately without reopening the stream.
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
@@ -1166,6 +1209,7 @@ namespace {
         stability::FormatPlan plan;
         StabilityPreset preset = StabilityPreset::Balanced;
         display::Geometry geometry;  // same runtime geometry model used by the movie / series player
+        int qualityIndex = 0;         // HLS bitrate policy: max, min, <=2 Mbps, <=5 Mbps
         stability::Recovery recovery;
         bool historyRecorded = false;
         bool overlayVisible = true;
