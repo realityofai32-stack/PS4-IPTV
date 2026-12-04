@@ -1700,6 +1700,8 @@ namespace {
                 case Row::SubtitleSize:
                 case Row::SubtitlePosition:
                 case Row::HlsQuality:
+                case Row::SleepTimer:
+                case Row::ImageEnhancement:
                     return ui::OptionKind::Choice;
                 case Row::SubtitleShadow:
                 case Row::TechInfo:
