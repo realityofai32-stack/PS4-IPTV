@@ -1,0 +1,34 @@
+name: Spanish localization host tests
+
+on:
+  push:
+    branches:
+      - feature/es-latam
+  pull_request:
+    branches:
+      - feature/es-latam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out V7 Player
+        uses: actions/checkout@v4
+
+      - name: Check out the pinned pPlay reference
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force external | Out-Null
+          git clone --recursive https://github.com/Cpasjuste/pplay external/pplay-reference
+          if ($LASTEXITCODE -ne 0) { throw 'pPlay clone failed' }
+          git -C external/pplay-reference checkout --recurse-submodules 039954636c1f2ef20b5ec188226e7ed245cbb763
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out pinned pPlay revision' }
+
+      - name: Compile and run host tests
+        shell: pwsh
+        run: ./scripts/run-host-tests.ps1

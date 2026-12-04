@@ -39,9 +39,12 @@ if [[ "${1:-}" != "--force" && -f "$STAMP" && "$(cat "$STAMP")" == "$RECIPE_ID" 
     exit 0
 fi
 
-for p in "$OPENORBIS/link.x" "$LLVM/clang" "$OPENORBIS/usr/lib/libmbedtls.a" "$OPENORBIS/usr/include/mbedtls/ssl.h"; do
+for p in "$OPENORBIS/link.x" "$OPENORBIS/usr/lib/libmbedtls.a" "$OPENORBIS/usr/include/mbedtls/ssl.h"; do
     [[ -e "$p" ]] || { echo "missing $p - see docs/linux-build.md" >&2; exit 1; }
 done
+[[ -e "$LLVM/clang" || -e "$LLVM/clang.exe" ]] || {
+    echo "missing LLVM clang (including .exe) in $LLVM - see docs/linux-build.md" >&2; exit 1;
+}
 
 if [[ ! -f "$ARCHIVE" ]]; then
     echo "downloading FFmpeg 5.0 source"
@@ -56,16 +59,54 @@ tar xJf "$ARCHIVE" -C "$SRC_ROOT"
 cd "$SRC_ROOT/ffmpeg-5.0"
 
 # pkg-config: equivalent of PacBrew's openorbis-pkg-config wrapper (same mapping as cmake/ps4-linux.cmake)
+# pkgconf is bundled as a Windows executable by setup-toolchain.ps1 and as a native
+# binary on Linux. Prefer the project-local copy, then fall back to PATH.
+PKGCONF="$TC/pkgconf/pkgconf"
+if [[ -x "$PKGCONF.exe" ]]; then PKGCONF="$PKGCONF.exe"; fi
+if [[ ! -x "$PKGCONF" ]]; then PKGCONF="$(command -v pkgconf || command -v pkgconf.exe || true)"; fi
+[[ -n "$PKGCONF" ]] || { echo "pkgconf not found" >&2; exit 1; }
+
 cat > "$SRC_ROOT/openorbis-pkg-config" <<EOF
 #!/bin/sh
 PKG_CONFIG_DIR= PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$OPENORBIS/usr/lib/pkgconfig" \\
-PKG_CONFIG_SYSROOT_DIR="$TC/pacbrew" exec /usr/bin/pkgconf --static "\$@"
+PKG_CONFIG_SYSROOT_DIR="$TC/pacbrew" exec "$PKGCONF" --static "\$@"
 EOF
 chmod +x "$SRC_ROOT/openorbis-pkg-config"
 
-# ps4vars.sh (PacBrew ps4-openorbis-vars 1.1-3) with the project-local paths
-export CC="$LLVM/clang" CXX="$LLVM/clang++" AS="$LLVM/clang" LD="$LLVM/ld.lld" AR="$LLVM/llvm-ar"
-export RANLIB="$LLVM/llvm-ranlib" NM="$LLVM/llvm-nm" STRIP="$LLVM/llvm-strip"
+# ps4vars.sh (PacBrew ps4-openorbis-vars 1.1-3) with the project-local paths.
+# On Windows, the bundled LLVM tools carry the .exe suffix.
+llvm_tool() {
+    if [[ -x "$LLVM/$1" ]]; then printf '%s' "$LLVM/$1"
+    elif [[ -x "$LLVM/$1.exe" ]]; then printf '%s' "$LLVM/$1.exe"
+    else echo "missing LLVM tool: $LLVM/$1" >&2; exit 1
+    fi
+}
+export CC="$(llvm_tool clang)" CXX="$(llvm_tool clang++)" AS="$(llvm_tool clang)" LD="$(llvm_tool ld.lld)" AR="$(llvm_tool llvm-ar)"
+export RANLIB="$(llvm_tool llvm-ranlib)" NM="$(llvm_tool llvm-nm)" STRIP="$(llvm_tool llvm-strip)"
+# FFmpeg archive commands can exceed the Windows command-line limit when passed hundreds of object files.
+# Use an LLVM response file so llvm-ar receives the complete list instead of a truncated final filename.
+REAL_AR="$AR"
+AR_WRAPPER="$SRC_ROOT/llvm-ar-response-wrapper.sh"
+cat > "$AR_WRAPPER" <<'ARWRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+rsp="ar-args-${BASHPID}.rsp"
+trap 'rm -f "$rsp"' EXIT
+# LLVM response files parse backslashes as escapes in some contexts. FFmpeg's
+# object/archive paths contain no spaces in CI, so normalize Windows separators
+# and write one unquoted argument per line to preserve each path exactly.
+for arg in "$@"; do
+    if [[ "$arg" == *" "* ]]; then
+        echo "llvm-ar response wrapper: argument contains spaces: $arg" >&2
+        exit 2
+    fi
+    printf '%s\n' "${arg//\\//}" >> "$rsp"
+done
+"$REAL_AR" "@$rsp"
+ARWRAPPER
+chmod +x "$AR_WRAPPER"
+export REAL_AR SRC_ROOT
+export AR="$AR_WRAPPER"
 ARCH="--target=x86_64-pc-freebsd12-elf"
 export CFLAGS="$ARCH -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -O2 -fPIC -funwind-tables"
 export CFLAGS="$CFLAGS -isysroot $OPENORBIS -isystem $OPENORBIS/include -I$OPENORBIS/usr/include"
@@ -84,7 +125,7 @@ command -v nasm >/dev/null || { echo "nasm not found (toolchain/nasm/usr/bin or 
     --disable-programs --disable-debug --disable-doc \
     --disable-avdevice --disable-hwaccels --disable-encoders --disable-muxers \
     --enable-swscale --enable-swresample --enable-network \
-    --disable-protocols --enable-protocol=file,http,https,tls,ftp,tcp,udp,rtmp \
+    --disable-protocols --enable-protocol=file,http,https,tls,crypto,ftp,tcp,udp,rtmp \
     --enable-zlib --enable-bzlib --enable-libass --enable-libfreetype --enable-libfribidi \
     --enable-version3 --enable-mbedtls \
     --cc="$CC" --cxx="$CXX" --nm="$NM" --strip="$STRIP" --ar="$AR" --ranlib="$RANLIB" \
@@ -97,11 +138,48 @@ sed -i 's|#define HAVE_SYSCTL 1|//#define HAVE_SYSCTL 1|g' config.h
 # paths, so __FILE__ strings carry no host path either (checked below).
 sed -i "s|$TC/|toolchain/|g" config.h
 
-for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP_PROTOCOL CONFIG_HLS_DEMUXER; do
+for want in CONFIG_HTTPS_PROTOCOL CONFIG_TLS_PROTOCOL CONFIG_CRYPTO_PROTOCOL CONFIG_MBEDTLS CONFIG_HTTP_PROTOCOL CONFIG_HLS_DEMUXER; do
     grep -q "^#define $want 1" config.h || { echo "configure did not enable $want" >&2; exit 1; }
 done
 
-make --quiet -j "$(getconf _NPROCESSORS_ONLN)" > "$SRC_ROOT/make.log" 2>&1 || { tail -40 "$SRC_ROOT/make.log"; exit 1; }
+make --quiet -j 4 > "$SRC_ROOT/make.log" 2>&1 || { echo "FFmpeg build failed; inspecting QP filter objects:" >&2; ls -la libavfilter/vf_qp* >&2 || true; tail -100 "$SRC_ROOT/make.log"; exit 1; }
+
+# Recreate every FFmpeg static archive from its complete object set. The Windows response-file
+# workaround can otherwise leave members out, and ar's replace operation keys members by basename:
+# FFmpeg contains same-named objects in subdirectories (especially SIMD and filters). Rebuilding
+# with "ar q" preserves all objects, including duplicate basenames, before creating the symbol index.
+for component in avutil avcodec avformat swscale swresample avfilter; do
+    case "$component" in
+        avutil) object_dir="libavutil" ;;
+        avcodec) object_dir="libavcodec" ;;
+        avformat) object_dir="libavformat" ;;
+        swscale) object_dir="libswscale" ;;
+        swresample) object_dir="libswresample" ;;
+        avfilter) object_dir="libavfilter" ;;
+    esac
+    archive="$object_dir/lib$component.a"
+    [[ -d "$object_dir" ]] || { echo "FFmpeg object directory missing: $object_dir" >&2; exit 1; }
+    mapfile -d '' component_objects < <(find "$object_dir" -type f -name '*.o' -print0 | sort -z)
+    (("${#component_objects[@]}" > 0)) || { echo "no object files found for $component" >&2; exit 1; }
+    echo "Rebuilding $archive from ${#component_objects[@]} object files"
+    rm -f "$archive"
+    "$AR" qcD "$archive" "${component_objects[@]}"
+    "$RANLIB" "$archive"
+done
+
+# Capture llvm-nm output to files to avoid the Windows LLVM broken-pipe failure.
+for spec in "avcodec:avcodec_alloc_context3" "avcodec:ff_amv_decoder" "avfilter:ff_vf_ass" "avfilter:ff_vf_scale"; do
+    component="${spec%%:*}"
+    symbol="${spec#*:}"
+    "$NM" -g --defined-only "lib$component/lib$component.a" > "$SRC_ROOT/defined-symbols.txt"
+    if ! grep -Fq "$symbol" "$SRC_ROOT/defined-symbols.txt"; then
+        echo "FFmpeg archive validation failed: $component/lib$component.a does not define $symbol" >&2
+        rm -f "$SRC_ROOT/defined-symbols.txt"
+        exit 1
+    fi
+done
+rm -f "$SRC_ROOT/defined-symbols.txt"
+
 make --quiet install > "$SRC_ROOT/install.log" 2>&1
 if grep -l -a -F "$REPO" "$PREFIX"/lib/*.a; then echo "host path embedded in the libraries above" >&2; exit 1; fi
 rm -rf "$PREFIX/share"

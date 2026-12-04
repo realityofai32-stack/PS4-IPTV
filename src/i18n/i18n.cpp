@@ -13,6 +13,8 @@ namespace i18n {
     extern const size_t STRINGS_EN_COUNT;
     extern const Entry STRINGS_TR[];
     extern const size_t STRINGS_TR_COUNT;
+    extern const Entry STRINGS_ES[];
+    extern const size_t STRINGS_ES_COUNT;
 
     namespace {
         std::atomic<int> g_language{(int) Language::English};
@@ -35,6 +37,8 @@ namespace i18n {
         const Table &tableOf(Language l) {
             static const Table en = build(STRINGS_EN, STRINGS_EN_COUNT);
             static const Table tr = build(STRINGS_TR, STRINGS_TR_COUNT);
+            static const Table es = build(STRINGS_ES, STRINGS_ES_COUNT);
+            if (l == Language::Spanish) return es;
             return l == Language::Turkish ? tr : en;
         }
 
@@ -56,15 +60,15 @@ namespace i18n {
     }
 
     const char *code(Language l) {
-        return l == Language::Turkish ? "tr" : "en";
+        return l == Language::Turkish ? "tr" : l == Language::Spanish ? "es" : "en";
     }
 
     Language fromCode(const std::string &c) {
-        return c == "tr" ? Language::Turkish : Language::English;
+        return c == "tr" ? Language::Turkish : c == "es" ? Language::Spanish : Language::English;
     }
 
     const char *nativeName(Language l) {
-        return l == Language::Turkish ? "T\xC3\xBCrk\xC3\xA7" "e" : "English";
+        return l == Language::Turkish ? "T\xC3\xBCrk\xC3\xA7" "e" : l == Language::Spanish ? "Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)" : "English";
     }
 
     const std::string &tr(const char *key) {

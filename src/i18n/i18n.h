@@ -1,7 +1,7 @@
 // Application UI localization (host-testable).
 //
 // Every user-facing text of the app comes from a table of stable keys ("home.live_tv", "download.pause")
-// per UI language: strings_en.cpp (English, the default and the fallback) and strings_tr.cpp (Türkçe).
+// per UI language: strings_en.cpp (English, the default and the fallback), strings_tr.cpp (Türkçe), and strings_es.cpp (Español latinoamericano).
 // Provider metadata (titles, channel names, categories, plots) is never translated.
 //
 //   i18n::tr("player.buffering")                    -> "Buffering…" / "Arabelleğe alınıyor…"
@@ -24,7 +24,8 @@ namespace i18n {
 
     enum class Language {
         English,
-        Turkish
+        Turkish,
+        Spanish
     };
 
     struct Entry {
@@ -39,13 +40,13 @@ namespace i18n {
 
     Language language();
 
-    // settings.json value: "en" / "tr"
+    // settings.json value: "en" / "tr" / "es"
     const char *code(Language language);
 
     // unknown or empty codes -> English (the default of every installation)
     Language fromCode(const std::string &code);
 
-    // the language's own name for the Language setting: "English", "Türkçe"
+    // the language's own name for the Language setting: "English", "Türkçe", "Español (Latinoamérica)"
     const char *nativeName(Language language);
 
     // text of a key in the current language; English when the language lacks it; the key itself when no

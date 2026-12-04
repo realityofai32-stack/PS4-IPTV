@@ -1,5 +1,5 @@
 // Localization checks (run in every host test build):
-//   - English and Türkçe have exactly the same keys, no duplicates, no blank text, the same {n} placeholders,
+//   - English, Türkçe and Español have exactly the same keys, no duplicates, no blank text, the same {n} placeholders,
 //     valid UTF-8; plural keys come in .one / .other pairs
 //   - every key the source code refers to exists (string literals of the key namespaces, i18n::count keys and
 //     the few keys built at run time)
@@ -128,11 +128,13 @@ namespace {
 }
 
 TEST(i18n_tables_complete_and_consistent) {
-    int dupEn = 0, dupTr = 0;
+    int dupEn = 0, dupTr = 0, dupEs = 0;
     auto en = asMap(Language::English, dupEn);
     auto tr = asMap(Language::Turkish, dupTr);
+    auto es = asMap(Language::Spanish, dupEs);
     CHECK_EQ(dupEn, 0);
     CHECK_EQ(dupTr, 0);
+    CHECK_EQ(dupEs, 0);
     CHECK(en.size() > 400);
     int missing = 0, extra = 0, blank = 0, badPlaceholders = 0, badUtf8 = 0;
     for (const auto &e: en) {
@@ -153,7 +155,25 @@ TEST(i18n_tables_complete_and_consistent) {
             extra++;
         }
     }
-    for (const auto *m: {&en, &tr}) {
+    for (const auto &e: en) {
+        auto it = es.find(e.first);
+        if (it == es.end()) {
+            std::printf("  missing in Spanish: %s\n", e.first.c_str());
+            missing++;
+            continue;
+        }
+        if (placeholders(e.second) != placeholders(it->second)) {
+            std::printf("  placeholders differ in Spanish: %s\n", e.first.c_str());
+            badPlaceholders++;
+        }
+    }
+    for (const auto &e: es) {
+        if (en.find(e.first) == en.end()) {
+            std::printf("  only in Spanish: %s\n", e.first.c_str());
+            extra++;
+        }
+    }
+    for (const auto *m: {&en, &tr, &es}) {
         for (const auto &e: *m) {
             if (e.second.find_first_not_of(" \t\n") == std::string::npos) {
                 std::printf("  blank text: %s\n", e.first.c_str());
@@ -231,6 +251,14 @@ TEST(i18n_runtime_behaviour) {
     CHECK(i18n::fromCode("de") == Language::English);
     CHECK(i18n::fromCode("tr") == Language::Turkish);
     CHECK_EQ(std::string(i18n::nativeName(Language::Turkish)), std::string("T\xC3\xBCrk\xC3\xA7" "e"));
+    CHECK(i18n::fromCode("es") == Language::Spanish);
+    CHECK_EQ(std::string(i18n::code(Language::Spanish)), std::string("es"));
+    CHECK_EQ(std::string(i18n::nativeName(Language::Spanish)), std::string("Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)"));
+    i18n::setLanguage(Language::Spanish);
+    CHECK_EQ(i18n::tr("home.live_tv"), std::string("TV en vivo"));
+    CHECK_EQ(i18n::tr("home.downloads"), std::string("Descargas"));
+    CHECK_EQ(i18n::count("home.channels", 2), std::string("2 canales"));
+    i18n::setLanguage(Language::English);
 }
 
 TEST(i18n_every_used_key_exists) {
@@ -319,7 +347,7 @@ TEST(i18n_screens_do_not_hardcode_text) {
             "cache/images", "app exit", "pause", "stop", "episode change",
             "assets/fonts/", "assets/fonts/Inter-SemiBold.ttf", "assets/cacert.pem", "PS4IPTV/", "downloads/", "mpv",
             // settings / mpv values: language codes, option names and choices
-            "tr", "en", "off", "default", "hr-seek", "clear-metadata", "force_redraw"};
+            "tr", "en", "es", "off", "default", "hr-seek", "clear-metadata", "force_redraw", "options/hls-bitrate", "hls-bitrate", "min", "max", "contrast", "saturation"};
     // "\xC2\xB7" escapes are symbols, not words: drop escapes before looking for letters
     const std::regex escapes("\\\\(x[0-9A-Fa-f]{2}|.)");
     std::vector<std::filesystem::path> files;

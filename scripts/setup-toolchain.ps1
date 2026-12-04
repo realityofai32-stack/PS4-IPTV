@@ -111,9 +111,15 @@ if (-not (Test-Path "$llvmDir\bin\clang.exe")) {
     # (good signature, Tom Stellard, key 474E22316ABF4785A88C6E8EA2C794A986419D8A).
     $a = Get-Verified 'https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.1/LLVM-12.0.1-win64.exe' `
         'LLVM-12.0.1-win64.exe' 'fcbabc9a170208bb344f7bba8366cca57ff103d72a316781bbb77d634b9e9433'
-    Write-Host '  running the official installer (administrator / UAC prompt)'
-    # NSIS: /S silent, /D=<dir> must be last and unquoted.
-    $p = Start-Process -FilePath $a -ArgumentList "/S /D=$llvmDir" -Verb RunAs -Wait -PassThru
+    # NSIS: /S silent, /D=<dir> must be last and unquoted. GitHub-hosted Windows runners
+    # already run with an elevated build account, so asking for UAC there would hang/fail CI.
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        Write-Host '  running the official installer silently on the CI runner'
+        $p = Start-Process -FilePath $a -ArgumentList "/S /D=$llvmDir" -Wait -PassThru
+    } else {
+        Write-Host '  running the official installer (administrator / UAC prompt)'
+        $p = Start-Process -FilePath $a -ArgumentList "/S /D=$llvmDir" -Verb RunAs -Wait -PassThru
+    }
     if ($p.ExitCode -ne 0 -or -not (Test-Path "$llvmDir\bin\clang.exe")) {
         throw "LLVM installer failed (exit code $($p.ExitCode))"
     }

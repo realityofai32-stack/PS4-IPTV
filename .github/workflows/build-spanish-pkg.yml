@@ -1,0 +1,61 @@
+name: Build V7 Player Spanish PKG
+
+on:
+  push:
+    branches:
+      - feature/es-latam
+    paths:
+      - 'src/**'
+      - 'cmake/**'
+      - 'scripts/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/build-spanish-pkg.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-pkg:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out V7 Player
+        uses: actions/checkout@v4
+
+      - name: Install shell build tools
+        shell: pwsh
+        run: choco install make nasm -y --no-progress
+
+      - name: Set up the pinned PS4 toolchain
+        shell: pwsh
+        run: ./scripts/setup-toolchain.ps1
+
+      - name: Check out the pinned pPlay reference
+        shell: pwsh
+        run: ./scripts/build-pplay-reference.ps1
+
+      - name: Build FFmpeg 5.0 with HTTPS support
+        shell: bash
+        run: bash scripts/build-ffmpeg-tls.sh
+
+      - name: Build V7 Player PKG
+        shell: pwsh
+        run: ./scripts/build-ps4iptv.ps1 -BuildType Release -Clean
+
+      - name: Validate package exists
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem 'build/ps4iptv-release/IV0001-IPTV00002_00-IPTV000020002000.pkg' -ErrorAction SilentlyContinue
+          if (-not $pkg -or $pkg.Length -lt 1000000) {
+            throw 'The expected V7 Player PKG was not produced or is unexpectedly small.'
+          }
+          Write-Host "PKG ready: $($pkg.FullName) ($($pkg.Length) bytes)"
+
+      - name: Upload PS4 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: v7-player-es-latam-0.5.2
+          path: build/ps4iptv-release/IV0001-IPTV00002_00-IPTV000020002000.pkg
+          if-no-files-found: error
+          retention-days: 14

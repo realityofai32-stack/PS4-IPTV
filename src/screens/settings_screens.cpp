@@ -1118,10 +1118,10 @@ namespace {
             language.kind = Kind::Choice;
             language.caption = tr("settings.language");
             // each language in its own name: whoever picked the wrong one can still find theirs
-            language.options = {i18n::nativeName(i18n::Language::English), i18n::nativeName(i18n::Language::Turkish)};
-            language.choice = [&s] { return s.language == "tr" ? 1 : 0; };
+            language.options = {i18n::nativeName(i18n::Language::English), i18n::nativeName(i18n::Language::Turkish), i18n::nativeName(i18n::Language::Spanish)};
+            language.choice = [&s] { return s.language == "tr" ? 1 : s.language == "es" ? 2 : 0; };
             language.setChoice = [this, &s](int i) {
-                std::string code = i == 1 ? "tr" : "en";
+                std::string code = i == 1 ? "tr" : i == 2 ? "es" : "en"; // i18n-exempt: persisted locale identifiers, not visible UI text
                 if (code == s.language) {
                     return;
                 }

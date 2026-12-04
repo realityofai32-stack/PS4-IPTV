@@ -17,6 +17,16 @@ namespace {
         size_t s = p.server.find("://");
         return s == std::string::npos ? p.server : p.server.substr(s + 3);
     }
+
+    // Classify the response without logging its body: IPTV panels can echo account data.
+    const char *responseKind(const std::string &body) {
+        size_t i = body.find_first_not_of(" \t\r\n");
+        if (i == std::string::npos) return "empty";
+        if (body[i] == '{' || body[i] == '[') return "json-like";
+        if (body.compare(i, 5, "<html") == 0 || body.compare(i, 9, "<!DOCTYPE") == 0
+            || body.compare(i, 5, "<?xml") == 0) return "markup";
+        return "non-json-text-or-binary";
+    }
 }
 
 CancelToken XtreamService::authenticate(const Profile &profile, AuthCallback callback) {
@@ -42,8 +52,9 @@ CancelToken XtreamService::authenticate(const Profile &profile, AuthCallback cal
         // only a playback backend without TLS has to warn (the rebuilt FFmpeg plays HTTPS)
         out->httpsWarning = out->result.status == AuthStatus::Ok && !protocols::httpsPlayable()
                             && (httpsServer || out->result.account.serverProtocol == "https" || resp.redirectedToHttps);
-        LOG_I("xtream", "auth %s: HTTP %ld in %.2fs, %s (%s), max %d / active %d connections%s", host(p).c_str(),
-              resp.status, resp.seconds, out->message.c_str(), out->result.detail.c_str(),
+        LOG_I("xtream", "auth %s: HTTP %ld in %.2fs, content-type '%s', body %s (%zu bytes), %s (%s), max %d / active %d connections%s",
+              host(p).c_str(), resp.status, resp.seconds, resp.contentType.c_str(), responseKind(resp.body),
+              resp.body.size(), out->message.c_str(), out->result.detail.c_str(),
               out->result.account.maxConnections, out->result.account.activeConnections,
               out->httpsWarning ? ", streams need HTTPS" : "");
     }, [out, callback]() {

@@ -64,7 +64,9 @@
 namespace autonext {
 
     constexpr double CARD_SHOW_REMAINING = 45;   // the Next Episode card appears with this much of the episode left
-    constexpr double CARD_SECONDS = 7;       // ... and counts 7 .. 1 from that moment (Auto-play ON), then starts next
+    constexpr double CARD_SECONDS = 7;       // normal episodes: count 7 .. 1, then start next
+    constexpr double SHORT_EPISODE_MAX_SECONDS = 600; // episodes up to 10 minutes use the short-credits transition
+    constexpr double SHORT_EPISODE_CARD_SECONDS = 3;  // show the card over the final ~3 seconds
     constexpr double RESET_MARGIN = 1;       // a seek back must leave this much more than a window to reset it
     constexpr double MAX_STEP = 0.25;        // the card's clock never jumps more than this per frame (a hitch)
 
@@ -143,6 +145,7 @@ namespace autonext {
         double remaining = -1;     // duration - position (the pending seek target when one is pending); < 0 unknown
         double now = 0;            // monotonic seconds
         double showRemaining = CARD_SHOW_REMAINING;   // Settings: the card appears with this much left (15 .. 90 s)
+        double totalDuration = -1; // actual duration in seconds; <= 10 min uses the 3 s short-episode transition
     };
 
     class Countdown {
@@ -186,6 +189,7 @@ namespace autonext {
         Phase state = Phase::Idle;
         double elapsed = 0;
         double lastNow = -1;
+        double activeSeconds = CARD_SECONDS;
         bool held = false;
         bool autoPlay = true;
     };
