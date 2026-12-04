@@ -1564,7 +1564,9 @@ namespace {
                 case Row::ImageEnhancement:
                     name = tr("player.image_enhancement");
                     detail = tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
-                                imageEnhancement == 1 ? "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong");
+                                imageEnhancement == 1 ? "player.image_enhancement_desc_soft" :
+                                imageEnhancement == 2 ? "player.image_enhancement_desc_strong" :
+                                imageEnhancement == 3 ? "player.image_enhancement_desc_cinema" : "player.image_enhancement_desc_vivid");
                     break;
                 case Row::SleepMode:
                     name = tr("player.sleep_mode");
@@ -1859,7 +1861,8 @@ namespace {
                 case Row::ImageEnhancement:
                     title = tr("player.image_enhancement");
                     names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
-                             tr("player.image_enhancement_strong")};
+                             tr("player.image_enhancement_strong"), tr("player.image_enhancement_cinema"),
+                             tr("player.image_enhancement_vivid")};
                     current = imageEnhancement;
                     break;
                 case Row::SleepMode:
