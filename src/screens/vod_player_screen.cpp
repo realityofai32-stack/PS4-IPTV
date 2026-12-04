@@ -125,6 +125,8 @@ namespace {
             app.setPlaybackActive(true);
             video = new VideoTexture(app.playback().backend(), {theme::SCREEN_W, theme::SCREEN_H});
             add(video);
+            blackScreen = ui::box(this, FloatRect(0, 0, theme::SCREEN_W, theme::SCREEN_H), theme::videoBackground(), 0);
+            blackScreen->setVisibility(Visibility::Hidden);
             buildOverlay();
             buildCentre();
             buildPanel();
@@ -164,6 +166,17 @@ namespace {
             Playback &pb = app.playback();
             pb.setFramesRendered(video->getFramesRendered());
             pb.setRenderTiming(video->renderTiming());
+            if (sleepDeadline > 0 && now >= sleepDeadline && !sleepTimerExpired) {
+                sleepTimerExpired = true;
+                sleepDeadline = 0;
+                finished = true;
+                countdown.reset();
+                showNextPanel(false);
+                blackScreenOn = true;
+                blackScreen->setVisibility(Visibility::Visible);
+                pb.stop();
+                app.toast(tr("player.sleep_timer_finished"));
+            }
             if (!finished) {
                 supervise(now);
             }
@@ -383,6 +396,9 @@ namespace {
             // precise absolute seeks for the resume start (mpv 0.34.1 default, set explicitly against configs)
             pb.applyOptions({{"hr-seek", "default"}});
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
+            const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
+            const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
+            pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
             // HLS-backed movies / episodes use the same persisted policy as Live TV.
             const char *hlsQuality = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
                                      : s.hlsQualityIndex == 3 ? "5000000" : "max";
@@ -1389,6 +1405,9 @@ namespace {
             ResetGeometry,
             DisplayDefault, // the current aspect / crop / zoom become the Settings defaults
             HlsQuality,
+            BlackScreen,
+            SleepTimer,
+            ImageEnhancement,
             BackRow
         };
 
@@ -1517,6 +1536,19 @@ namespace {
                     name = tr("options.tech_info");
                     detail = tr(info->isVisible() ? "options.shown" : "options.hidden");
                     break;
+                case Row::BlackScreen:
+                    name = tr("player.black_screen");
+                    detail = tr(blackScreenOn ? "player.black_screen_desc_on" : "player.black_screen_desc_off");
+                    break;
+                case Row::SleepTimer:
+                    name = tr("player.sleep_timer");
+                    detail = tr(sleepTimerMinutes == 0 ? "player.sleep_timer_desc_off" : "player.sleep_timer_desc_active");
+                    break;
+                case Row::ImageEnhancement:
+                    name = tr("player.image_enhancement");
+                    detail = tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
+                                imageEnhancement == 1 ? "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong");
+                    break;
                 case Row::DisplayDefault: {
                     const display::Geometry d = s.defaultGeometry();
                     bool same = d.aspect == geometry.aspect && d.crop == geometry.crop && d.zoom == geometry.zoom;
@@ -1594,7 +1626,8 @@ namespace {
             if (level == MENU_MAIN) {
                 panelTitle->setText(tr("options.title"));
                 // five groups: what plays (audio, subtitles, picture), how subtitles look, technical details
-                for (Row r: {Row::AudioMenu, Row::SubtitleMenu, Row::VideoMenu, Row::SubtitleStyleMenu, Row::TechInfo}) {
+                for (Row r: {Row::AudioMenu, Row::SubtitleMenu, Row::VideoMenu, Row::SubtitleStyleMenu,
+                             Row::BlackScreen, Row::SleepTimer, Row::TechInfo}) {
                     panelItems.push_back({r, 0});
                 }
             } else if (level == MENU_SUBTITLE_STYLE) {
@@ -1605,7 +1638,7 @@ namespace {
             } else if (level == MENU_VIDEO) {
                 panelTitle->setText(tr("options.video"));
                 for (Row r: {Row::Aspect, Row::Crop, Row::Zoom, Row::PositionX, Row::PositionY, Row::ResetGeometry,
-                             Row::DisplayDefault, Row::HlsQuality}) {
+                             Row::DisplayDefault, Row::HlsQuality, Row::ImageEnhancement}) {
                     panelItems.push_back({r, 0});
                 }
             } else {
@@ -1787,6 +1820,19 @@ namespace {
                     names = {tr("player.quality_max"), tr("player.quality_min"), tr("player.quality_2mbps"), tr("player.quality_5mbps")};
                     current = app.settings().get().hlsQualityIndex;
                     break;
+                case Row::SleepTimer:
+                    title = tr("player.sleep_timer");
+                    names = {tr("player.sleep_timer_off"), tr("player.sleep_timer_15"), tr("player.sleep_timer_30"),
+                             tr("player.sleep_timer_60"), tr("player.sleep_timer_90")};
+                    current = sleepTimerMinutes == 0 ? 0 : sleepTimerMinutes == 15 ? 1 : sleepTimerMinutes == 30 ? 2 :
+                              sleepTimerMinutes == 60 ? 3 : 4;
+                    break;
+                case Row::ImageEnhancement:
+                    title = tr("player.image_enhancement");
+                    names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
+                             tr("player.image_enhancement_strong")};
+                    current = imageEnhancement;
+                    break;
                 default:
                     return false;
             }
@@ -1823,6 +1869,18 @@ namespace {
                     applyGeometry();
                     break;
                 }
+                case Row::SleepTimer: {
+                    static const int mins[] = {0, 15, 30, 60, 90};
+                    sleepTimerMinutes = mins[std::min(std::max(c, 0), 4)];
+                    sleepTimerExpired = false;
+                    sleepDeadline = sleepTimerMinutes == 0 ? 0 : app.now() + sleepTimerMinutes * 60.0;
+                    break;
+                }
+                case Row::ImageEnhancement:
+                    imageEnhancement = std::min(std::max(c, 0), 2);
+                    app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
+                                                 {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
+                    break;
                 case Row::HlsQuality: {
                     s.hlsQualityIndex = std::min(3, std::max(0, c));
                     std::string err;
@@ -1947,6 +2005,10 @@ namespace {
                 case Row::TechInfo:
                     info->setVisibility(info->isVisible() ? Visibility::Hidden : Visibility::Visible);
                     break;
+                case Row::BlackScreen:
+                    blackScreenOn = !blackScreenOn;
+                    blackScreen->setVisibility(blackScreenOn ? Visibility::Visible : Visibility::Hidden);
+                    break;
                 case Row::AudioTrack:
                     if (delta < 0) {
                         return;
@@ -2056,9 +2118,15 @@ namespace {
         std::string manualAudioLang;
         std::string manualSubLang;
         display::Geometry geometry;   // this playback's (starts as the Settings defaults, centred)
+        bool blackScreenOn = false;
+        bool sleepTimerExpired = false;
+        double sleepDeadline = 0;
+        int sleepTimerMinutes = 0;
+        int imageEnhancement = 0;
         std::string previousProfile;   // library profile before a download of another profile was played
 
         VideoTexture *video;
+        RectangleShape *blackScreen;
         RectangleShape *top;
         RectangleShape *bottom;
         RectangleShape *barTrack;
