@@ -401,6 +401,7 @@ namespace {
             static const char *filterGamma[] = {"0", "0", "0", "2", "0"};
             pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
                              {"saturation", filterSaturation[imageEnhancement]},
+                             // i18n-exempt: mpv property name, not UI text
                              {"gamma", filterGamma[imageEnhancement]}});
             static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
             pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
@@ -1922,7 +1923,8 @@ namespace {
                     static const char *gamma[] = {"0", "0", "0", "2", "0"};
                     app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
                                                  {"saturation", saturation[imageEnhancement]},
-                                                 {"gamma", gamma[imageEnhancement]} // i18n-exempt: mpv property name, not UI text});
+                                                 // i18n-exempt: mpv property name, not UI text
+                                                 {"gamma", gamma[imageEnhancement]}});
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
