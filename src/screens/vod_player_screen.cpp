@@ -1759,6 +1759,10 @@ namespace {
                     return 3;
                 case Row::HlsQuality:
                     return 4;
+                case Row::SleepTimer:
+                    return 5;
+                case Row::ImageEnhancement:
+                    return 3;
                 case Row::SubtitlePosition:
                     return 2;
                 default:
