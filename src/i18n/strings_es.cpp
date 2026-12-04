@@ -506,6 +506,7 @@ namespace i18n {
             {"player.black_screen_desc_off", "Mostrar la imagen del video"},
             {"player.sleep_timer", "Temporizador de apagado"},
             {"player.sleep_timer_off", "Desactivado / cancelar"},
+            {"player.sleep_timer_end", "Al terminar el contenido"},
             {"player.sleep_timer_15", "15 minutos"},
             {"player.sleep_timer_30", "30 minutos"},
             {"player.sleep_timer_60", "60 minutos"},
