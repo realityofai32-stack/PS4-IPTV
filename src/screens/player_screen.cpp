@@ -130,6 +130,7 @@ namespace {
                   nav(a.session().live, a.library().favorites(ContentType::Live), list, group, list[(size_t) start]),
                   groupRows(this), channelRows(this) {
             setFillColor(theme::videoBackground());
+            geometry = app.settings().get().defaultGeometry();
             app.setPlaybackActive(true);   // downloads pause while a stream is decoded
             app.session().livePlayers++;   // a refreshed playlist waits: `list` holds indices into the catalog
             video = new VideoTexture(app.playback().backend(), {theme::SCREEN_W, theme::SCREEN_H});
@@ -221,6 +222,8 @@ namespace {
         const char *name() const override { return "live-player"; }
 
         bool animating() const override { return true; }  // video: draw every frame
+
+        bool ticksUnderModal() const override { return true; }  // live playback/recovery continues under Options pickers
 
         void onEnter() override {
             startChannel(index, true);
@@ -327,6 +330,11 @@ namespace {
                         setOverlay(true);
                     }
                     return;
+                case PadButton::Options:
+                    if (!e.repeat) {
+                        openGeometryMenu();
+                    }
+                    return;
                 case PadButton::Triangle:
                     if (!e.repeat) {
                         infoWanted = !infoWanted;
@@ -341,6 +349,125 @@ namespace {
         }
 
     private:
+        void applyGeometry() {
+            app.playback().applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
+            refresh(app.now());
+        }
+
+        void openGeometryMenu() {
+            std::vector<std::string> names = {
+                tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
+                tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default")
+            };
+            std::vector<std::string> details = {
+                screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
+                screens::positionName(geometry.posX, true), screens::positionName(geometry.posY, false),
+                tr("geometry.reset_desc"),
+                tr(geometry == app.settings().get().defaultGeometry() ? "options.display_is_default" : "options.display_make_default")
+            };
+            app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
+                if (choice < 0) {
+                    setOverlay(true);
+                    return;
+                }
+                if (choice == 5) {
+                    geometry = display::defaults();
+                    applyGeometry();
+                    app.toast(tr("geometry.reset_done"));
+                    openGeometryMenu();
+                } else if (choice == 6) {
+                    Settings &s = app.settings().get();
+                    s.videoAspect = geometry.aspect;
+                    s.videoCrop = geometry.crop;
+                    s.zoomPercent = geometry.zoom;
+                    std::string err;
+                    if (!app.settings().save(&err)) {
+                        LOG_E("settings", "save failed: %s", err.c_str());
+                    } else {
+                        app.toast(tr("options.display_saved"), ToastKind::Success);
+                    }
+                    openGeometryMenu();
+                } else {
+                    openGeometryChoice(choice);
+                }
+            }, details));
+            setOverlay(false);
+        }
+
+        void openGeometryChoice(int choice) {
+            std::vector<std::string> names;
+            int current = 0;
+            std::string title;
+            switch (choice) {
+                case 0:
+                    title = tr("geometry.aspect");
+                    for (int i = 0; i < display::ASPECT_COUNT; ++i) {
+                        names.push_back(screens::aspectName((display::Aspect) i));
+                    }
+                    current = (int) geometry.aspect;
+                    break;
+                case 1:
+                    title = tr("geometry.crop");
+                    for (int i = 0; i < display::CROP_COUNT; ++i) {
+                        names.push_back(screens::cropName((display::Crop) i));
+                    }
+                    current = (int) geometry.crop;
+                    break;
+                case 2: {
+                    title = tr("geometry.zoom");
+                    const auto &steps = display::zoomSteps();
+                    current = 0;
+                    for (size_t i = 0; i < steps.size(); ++i) {
+                        names.push_back(screens::zoomName(steps[i]));
+                        if (steps[i] == geometry.zoom) {
+                            current = (int) i;
+                        }
+                    }
+                    break;
+                }
+                case 3:
+                case 4: {
+                    const bool horizontal = choice == 3;
+                    title = tr(horizontal ? "geometry.pos_x" : "geometry.pos_y");
+                    for (int p = -display::POSITION_STEPS; p <= display::POSITION_STEPS; ++p) {
+                        names.push_back(screens::positionName(p, horizontal));
+                    }
+                    current = (horizontal ? geometry.posX : geometry.posY) + display::POSITION_STEPS;
+                    break;
+                }
+                default:
+                    return;
+            }
+            app.push(screens::makeChoicePicker(app, title, names, current, [this, choice](int picked) {
+                if (picked >= 0) {
+                    switch (choice) {
+                        case 0:
+                            geometry.aspect = (display::Aspect) std::min(std::max(picked, 0), display::ASPECT_COUNT - 1);
+                            break;
+                        case 1:
+                            geometry.crop = (display::Crop) std::min(std::max(picked, 0), display::CROP_COUNT - 1);
+                            break;
+                        case 2: {
+                            const auto &steps = display::zoomSteps();
+                            geometry.zoom = steps[(size_t) std::min(std::max(picked, 0), (int) steps.size() - 1)];
+                            break;
+                        }
+                        case 3:
+                        case 4: {
+                            int p = std::min(std::max(picked - display::POSITION_STEPS, -display::POSITION_STEPS),
+                                             display::POSITION_STEPS);
+                            (choice == 3 ? geometry.posX : geometry.posY) = p;
+                            break;
+                        }
+                    }
+                    applyGeometry();
+                    openGeometryMenu();
+                } else {
+                    openGeometryMenu();
+                }
+            }));
+        }
+
         const LiveChannel &channel(int i) const {
             return app.session().live.channels()[(size_t) list[(size_t) i]];
         }
@@ -389,10 +516,9 @@ namespace {
         void open() {
             Playback &pb = app.playback();
             pb.applyOptions(stability::mpvOptions(preset));
-            // the default video geometry (mpv keeps vo properties between files: a change made in a movie's
-            // Options panel must not carry over to Live TV)
-            pb.applyOptions(display::mpvOptions(app.settings().get().defaultGeometry(), (int) theme::SCREEN_W,
-                                                (int) theme::SCREEN_H));
+            // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
+            // zapping channels and take effect immediately without reopening the stream.
+            pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
             const LiveChannel &c = channel(index);
             linkToken.cancel();
             if (c.isPlaylist()) {
@@ -1039,6 +1165,7 @@ namespace {
         CancelToken linkToken;   // Stalker: the create_link request of the current open
         stability::FormatPlan plan;
         StabilityPreset preset = StabilityPreset::Balanced;
+        display::Geometry geometry;  // same runtime geometry model used by the movie / series player
         stability::Recovery recovery;
         bool historyRecorded = false;
         bool overlayVisible = true;
