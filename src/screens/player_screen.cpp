@@ -388,7 +388,7 @@ namespace {
                 tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
                 tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default"),
                 tr("player.hls_quality"), tr("player.black_screen"), tr("player.sleep_timer"),
-                tr("player.image_enhancement")
+                tr("player.image_enhancement"), tr("player.sleep_mode")
             };
             std::vector<std::string> details = {
                 screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
@@ -399,7 +399,9 @@ namespace {
                 tr(blackScreenOn ? "player.black_screen_desc_on" : "player.black_screen_desc_off"),
                 tr(sleepTimerMinutes == 0 ? "player.sleep_timer_desc_off" : "player.sleep_timer_desc_active"),
                 tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" : imageEnhancement == 1 ?
-                   "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong")
+                   "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong"),
+                tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
+                   sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep")
             };
             app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
                 if (choice < 0) {
@@ -416,6 +418,8 @@ namespace {
                     openSleepTimerChoice();
                 } else if (choice == 10) {
                     openImageEnhancementChoice();
+                } else if (choice == 11) {
+                    openSleepModeChoice();
                 } else if (choice == 5) {
                     geometry = display::defaults();
                     applyGeometry();
@@ -465,6 +469,19 @@ namespace {
                     imageEnhancement = std::min(std::max(picked, 0), 2);
                     app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
                                                  {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
+                }
+                openGeometryMenu();
+            }));
+        }
+
+        void openSleepModeChoice() {
+            std::vector<std::string> names = {tr("player.sleep_mode_off"), tr("player.sleep_mode_soft"),
+                                               tr("player.sleep_mode_medium"), tr("player.sleep_mode_deep")};
+            app.push(screens::makeChoicePicker(app, tr("player.sleep_mode"), names, sleepMode, [this](int picked) {
+                if (picked >= 0) {
+                    sleepMode = std::min(std::max(picked, 0), 3);
+                    static const char *brightness[] = {"0", "-10", "-25", "-40"};
+                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}});
                 }
                 openGeometryMenu();
             }));
@@ -619,6 +636,8 @@ namespace {
             const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
             const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
             pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
+            static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
+            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}});
             const LiveChannel &c = channel(index);
             linkToken.cancel();
             if (c.isPlaylist()) {
@@ -1279,6 +1298,7 @@ namespace {
         double sleepDeadline = 0;
         int sleepTimerMinutes = 0;
         int imageEnhancement = 0;
+        int sleepMode = 0;
         RectangleShape *top;
         RectangleShape *bottom;
         RectangleShape *centre;

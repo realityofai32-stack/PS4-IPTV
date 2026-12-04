@@ -399,6 +399,8 @@ namespace {
             const char *contrast = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
             const char *saturation = imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0";
             pb.applyOptions({{"contrast", contrast}, {"saturation", saturation}});
+            static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
+            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}});
             // HLS-backed movies / episodes use the same persisted policy as Live TV.
             const char *hlsQuality = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
                                      : s.hlsQualityIndex == 3 ? "5000000" : "max";
@@ -1419,6 +1421,7 @@ namespace {
             BlackScreen,
             SleepTimer,
             ImageEnhancement,
+            SleepMode,
             BackRow
         };
 
@@ -1560,6 +1563,11 @@ namespace {
                     detail = tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
                                 imageEnhancement == 1 ? "player.image_enhancement_desc_soft" : "player.image_enhancement_desc_strong");
                     break;
+                case Row::SleepMode:
+                    name = tr("player.sleep_mode");
+                    detail = tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
+                                sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep");
+                    break;
                 case Row::DisplayDefault: {
                     const display::Geometry d = s.defaultGeometry();
                     bool same = d.aspect == geometry.aspect && d.crop == geometry.crop && d.zoom == geometry.zoom;
@@ -1649,7 +1657,7 @@ namespace {
             } else if (level == MENU_VIDEO) {
                 panelTitle->setText(tr("options.video"));
                 for (Row r: {Row::Aspect, Row::Crop, Row::Zoom, Row::PositionX, Row::PositionY, Row::ResetGeometry,
-                             Row::DisplayDefault, Row::HlsQuality, Row::ImageEnhancement}) {
+                             Row::DisplayDefault, Row::HlsQuality, Row::ImageEnhancement, Row::SleepMode}) {
                     panelItems.push_back({r, 0});
                 }
             } else {
@@ -1746,6 +1754,7 @@ namespace {
                 case Row::HlsQuality:
                 case Row::SleepTimer:
                 case Row::ImageEnhancement:
+                case Row::SleepMode:
                     return ui::OptionKind::Choice;
                 case Row::SubtitleShadow:
                 case Row::TechInfo:
@@ -1774,6 +1783,8 @@ namespace {
                     return 6;
                 case Row::ImageEnhancement:
                     return 3;
+                case Row::SleepMode:
+                    return 4;
                 case Row::SubtitlePosition:
                     return 2;
                 default:
@@ -1848,6 +1859,12 @@ namespace {
                              tr("player.image_enhancement_strong")};
                     current = imageEnhancement;
                     break;
+                case Row::SleepMode:
+                    title = tr("player.sleep_mode");
+                    names = {tr("player.sleep_mode_off"), tr("player.sleep_mode_soft"),
+                             tr("player.sleep_mode_medium"), tr("player.sleep_mode_deep")};
+                    current = sleepMode;
+                    break;
                 default:
                     return false;
             }
@@ -1897,6 +1914,12 @@ namespace {
                     app.playback().applyOptions({{"contrast", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"},
                                                  {"saturation", imageEnhancement == 1 ? "5" : imageEnhancement == 2 ? "10" : "0"}});
                     break;
+                case Row::SleepMode: {
+                    sleepMode = std::min(std::max(c, 0), 3);
+                    static const char *brightness[] = {"0", "-10", "-25", "-40"};
+                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}});
+                    break;
+                }
                 case Row::HlsQuality: {
                     s.hlsQualityIndex = std::min(3, std::max(0, c));
                     std::string err;
@@ -2140,6 +2163,7 @@ namespace {
         double sleepDeadline = 0;
         int sleepTimerMinutes = 0;
         int imageEnhancement = 0;
+        int sleepMode = 0;
         std::string previousProfile;   // library profile before a download of another profile was played
 
         VideoTexture *video;
