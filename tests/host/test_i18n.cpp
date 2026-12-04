@@ -347,7 +347,7 @@ TEST(i18n_screens_do_not_hardcode_text) {
             "cache/images", "app exit", "pause", "stop", "episode change",
             "assets/fonts/", "assets/fonts/Inter-SemiBold.ttf", "assets/cacert.pem", "PS4IPTV/", "downloads/", "mpv",
             // settings / mpv values: language codes, option names and choices
-            "tr", "en", "es", "off", "default", "hr-seek", "clear-metadata", "force_redraw", "options/hls-bitrate", "hls-bitrate", "min", "max"};
+            "tr", "en", "es", "off", "default", "hr-seek", "clear-metadata", "force_redraw", "options/hls-bitrate", "hls-bitrate", "min", "max", "contrast", "saturation"};
     // "\xC2\xB7" escapes are symbols, not words: drop escapes before looking for letters
     const std::regex escapes("\\\\(x[0-9A-Fa-f]{2}|.)");
     std::vector<std::filesystem::path> files;
