@@ -91,12 +91,12 @@ namespace {
         }
     }
 
-    const char *qualityLabel(int index) {
+    const char *qualityLabelKey(int index) {
         switch (index) {
-            case 1: return "Mínima disponible";
-            case 2: return "Hasta 2 Mbps";
-            case 3: return "Hasta 5 Mbps";
-            default: return "Máxima disponible";
+            case 1: return "player.quality_min";
+            case 2: return "player.quality_2mbps";
+            case 3: return "player.quality_5mbps";
+            default: return "player.quality_max";
         }
     }
 
@@ -377,14 +377,14 @@ namespace {
             std::vector<std::string> names = {
                 tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
                 tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default"),
-                "Calidad HLS"
+                tr("player.hls_quality")
             };
             std::vector<std::string> details = {
                 screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
                 screens::positionName(geometry.posX, true), screens::positionName(geometry.posY, false),
                 tr("geometry.reset_desc"),
                 tr(geometry == app.settings().get().defaultGeometry() ? "options.display_is_default" : "options.display_make_default"),
-                qualityLabel(qualityIndex)
+                tr(qualityLabelKey(app.settings().get().hlsQualityIndex))
             };
             app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
                 if (choice < 0) {
@@ -418,15 +418,16 @@ namespace {
         }
 
         void openQualityChoice() {
-            std::vector<std::string> names = {
-                "Máxima disponible", "Mínima disponible", "Hasta 2 Mbps", "Hasta 5 Mbps"
-            };
-            app.push(screens::makeChoicePicker(app, "Calidad HLS", names, qualityIndex, [this](int picked) {
+            std::vector<std::string> names;
+            for (int i = 0; i < 4; ++i) names.push_back(tr(qualityLabelKey(i)));
+            app.push(screens::makeChoicePicker(app, tr("player.hls_quality"), names, app.settings().get().hlsQualityIndex, [this](int picked) {
                 if (picked >= 0) {
-                    qualityIndex = std::min(std::max(picked, 0), 3);
-                    // Reopen the current channel so the selected HLS variant limit is applied before loading.
+                    Settings &s = app.settings().get();
+                    s.hlsQualityIndex = std::min(std::max(picked, 0), 3);
+                    std::string err;
+                    if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
                     open();
-                    app.toast("Calidad HLS: " + std::string(qualityLabel(qualityIndex)));
+                    app.toast(tr("player.hls_quality") + ": " + tr(qualityLabelKey(s.hlsQualityIndex)));
                 }
                 openGeometryMenu();
             }));
@@ -557,7 +558,7 @@ namespace {
             // Set the HLS variant-selection policy before loading the channel. TS streams and HLS playlists
             // without alternate variants may ignore this setting.
             if (pb.backend() != nullptr && pb.backend()->isAvailable()) {
-                mpv_set_property_string(pb.backend()->getHandle(), "options/hls-bitrate", qualityOption(qualityIndex));
+                mpv_set_property_string(pb.backend()->getHandle(), "options/hls-bitrate", qualityOption(app.settings().get().hlsQualityIndex));
             }
             // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
             // zapping channels and take effect immediately without reopening the stream.
@@ -1209,7 +1210,6 @@ namespace {
         stability::FormatPlan plan;
         StabilityPreset preset = StabilityPreset::Balanced;
         display::Geometry geometry;  // same runtime geometry model used by the movie / series player
-        int qualityIndex = 0;         // HLS bitrate policy: max, min, <=2 Mbps, <=5 Mbps
         stability::Recovery recovery;
         bool historyRecorded = false;
         bool overlayVisible = true;
