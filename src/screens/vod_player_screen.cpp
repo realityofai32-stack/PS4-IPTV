@@ -1922,7 +1922,7 @@ namespace {
                     static const char *gamma[] = {"0", "0", "0", "2", "0"};
                     app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
                                                  {"saturation", saturation[imageEnhancement]},
-                                                 {"gamma", gamma[imageEnhancement]}});
+                                                 {"gamma", gamma[imageEnhancement]} // i18n-exempt: mpv property name, not UI text});
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
