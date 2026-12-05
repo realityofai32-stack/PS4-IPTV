@@ -1178,6 +1178,19 @@ namespace i18n {
             {"settings.image_profile_rename.desc", "Change the name of the selected display profile."},
             {"settings.image_profile.rename_invalid", "Use 1–32 characters and do not include / or \\."},
             {"settings.image_profile.renamed", "Image profile renamed"},
+
+            {"settings.image_profiles_backup.export", "Export image profiles backup"},
+            {"settings.image_profiles_backup.export.short", "Save"},
+            {"settings.image_profiles_backup.export.desc", "Saves all three profiles and the active profile to a JSON file. A connected USB drive is used when available; otherwise the backup is saved in the app's internal data."},
+            {"settings.image_profiles_backup.exported", "Backup saved to {0}"},
+            {"settings.image_profiles_backup.failed", "Could not save the image profile backup."},
+            {"settings.image_profiles_backup.import", "Restore image profiles backup"},
+            {"settings.image_profiles_backup.import.short", "Restore"},
+            {"settings.image_profiles_backup.import.desc", "Restores all three profiles from V7_Player_image_profiles.json. Searches USB drives first, then the internal backup."},
+            {"settings.image_profiles_backup.confirm", "This will replace all three current profiles and select the profile stored in the backup. Continue?"},
+            {"settings.image_profiles_backup.missing", "No image profile backup was found on USB or internal storage."},
+            {"settings.image_profiles_backup.invalid", "The backup is invalid or damaged. Current profiles were not changed."},
+            {"settings.image_profiles_backup.restored", "Image profiles restored."},
     };
 
     extern const size_t STRINGS_EN_COUNT = sizeof(STRINGS_EN) / sizeof(STRINGS_EN[0]);
