@@ -100,6 +100,22 @@ namespace {
         }
     }
 
+    const char *imageEnhancementNameKey(int index) {
+        static const char *keys[] = {"player.image_enhancement_off", "player.image_enhancement_soft",
+            "player.image_enhancement_strong", "player.image_enhancement_cinema", "player.image_enhancement_vivid",
+            "player.image_enhancement_natural_plus", "player.image_enhancement_movie", "player.image_enhancement_live",
+            "player.image_enhancement_sports", "player.image_enhancement_custom"};
+        return keys[std::min(std::max(index, 0), 9)];
+    }
+
+    const char *imageEnhancementDescKey(int index) {
+        static const char *keys[] = {"player.image_enhancement_desc_off", "player.image_enhancement_desc_soft",
+            "player.image_enhancement_desc_strong", "player.image_enhancement_desc_cinema", "player.image_enhancement_desc_vivid",
+            "player.image_enhancement_desc_natural_plus", "player.image_enhancement_desc_movie", "player.image_enhancement_desc_live",
+            "player.image_enhancement_desc_sports", "player.image_enhancement_desc_custom"};
+        return keys[std::min(std::max(index, 0), 9)];
+    }
+
     // i18n-exempt-begin: English status names for the log
     const char *statusName(stability::Status s) {
         switch (s) {
@@ -400,10 +416,7 @@ namespace {
                 tr(qualityLabelKey(app.settings().get().hlsQualityIndex)),
                 tr(blackScreenOn ? "player.black_screen_desc_on" : "player.black_screen_desc_off"),
                 tr(sleepTimerMinutes == 0 ? "player.sleep_timer_desc_off" : "player.sleep_timer_desc_active"),
-                tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
-                   imageEnhancement == 1 ? "player.image_enhancement_desc_soft" :
-                   imageEnhancement == 2 ? "player.image_enhancement_desc_strong" :
-                   imageEnhancement == 3 ? "player.image_enhancement_desc_cinema" : "player.image_enhancement_desc_vivid"),
+                tr(imageEnhancementDescKey(imageEnhancement)),
                 tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
                    sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep"),
                 std::to_string(app.settings().get().imageBrightness), std::to_string(app.settings().get().imageContrast),
@@ -471,26 +484,38 @@ namespace {
         }
 
         void openImageEnhancementChoice() {
-            std::vector<std::string> names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
-                                               tr("player.image_enhancement_strong"), tr("player.image_enhancement_cinema"),
-                                               tr("player.image_enhancement_vivid")};
+            std::vector<std::string> names;
+            for (int i = 0; i <= 9; ++i) names.push_back(tr(imageEnhancementNameKey(i)));
             app.push(screens::makeChoicePicker(app, tr("player.image_enhancement"), names, imageEnhancement, [this](int picked) {
                 if (picked >= 0) {
-                    imageEnhancement = std::min(std::max(picked, 0), 4);
+                    imageEnhancement = std::min(std::max(picked, 0), 9);
                     Settings &imageSettings = app.settings().get();
-                    imageSettings.imageControlsCustomized = false;
+                    imageSettings.imageControlsCustomized = imageEnhancement == 9;
+                    if (imageEnhancement == 9) storeActiveImageProfile(imageSettings);
                     std::string settingsError;
                     if (!app.settings().save(&settingsError)) LOG_E("settings", "save failed: %s", settingsError.c_str());
-                    static const char *contrast[] = {"0", "4", "8", "3", "7"};
-                    static const char *saturation[] = {"0", "4", "10", "-3", "12"};
-                    static const char *gamma[] = {"0", "0", "0", "2", "0"};
-                    app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
-                                                 {"saturation", saturation[imageEnhancement]},
-                                                 // i18n-exempt: mpv property name, not UI text
-                                                 {"gamma", gamma[imageEnhancement]},
-                                                 {"hue", "0"}}); // i18n-exempt: mpv property name, not UI text
-                    static const int dim[] = {0, -10, -25, -40};
-                    app.playback().applyOptions({{"brightness", std::to_string(dim[sleepMode])}}); // i18n-exempt: mpv property name, not UI text
+                    if (imageEnhancement == 9) {
+                        const int values[] = {imageSettings.imageBrightness, imageSettings.imageContrast,
+                            imageSettings.imageSaturation, imageSettings.imageGamma, imageSettings.imageHue};
+                        const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"}; // i18n-exempt: mpv property names, not UI text
+                        static const int dim[] = {0, -10, -25, -40};
+                        for (int i = 0; i < 5; ++i) {
+                            int value = (values[i] - 50) * 2;
+                            if (i == 0) value = std::min(100, std::max(-100, value + dim[sleepMode]));
+                            app.playback().applyOptions({{properties[i], std::to_string(value)}});
+                        }
+                    } else {
+                        static const char *contrast[] = {"0", "4", "8", "3", "7", "2", "2", "5", "8"};
+                        static const char *saturation[] = {"0", "4", "10", "-3", "12", "3", "-2", "7", "10"};
+                        static const char *gamma[] = {"0", "0", "0", "2", "0", "1", "2", "0", "-1"};
+                        static const int brightness[] = {0, 0, 0, 0, 0, 2, 1, 0, -2};
+                        static const int dim[] = {0, -10, -25, -40};
+                        app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
+                                                     {"saturation", saturation[imageEnhancement]},
+                                                     {"gamma", gamma[imageEnhancement]},
+                                                     {"hue", "0"},
+                                                     {"brightness", std::to_string(std::min(100, std::max(-100, brightness[imageEnhancement] + dim[sleepMode])))}}); // i18n-exempt: mpv property names, not UI text
+                    }
                 }
                 openGeometryMenu();
             }));
@@ -692,9 +717,9 @@ namespace {
             // Reuse the same geometry state and mpv options as movies / series. Changes remain active while
             // zapping channels and take effect immediately without reopening the stream.
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
-            static const char *filterContrast[] = {"0", "4", "8", "3", "7"};
-            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12"};
-            static const char *filterGamma[] = {"0", "0", "0", "2", "0"};
+            static const char *filterContrast[] = {"0", "4", "8", "3", "7", "2", "2", "5", "8"};
+            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12", "3", "-2", "7", "10"};
+            static const char *filterGamma[] = {"0", "0", "0", "2", "0", "1", "2", "0", "-1"};
             pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
                              {"saturation", filterSaturation[imageEnhancement]},
                              // i18n-exempt: mpv property name, not UI text
