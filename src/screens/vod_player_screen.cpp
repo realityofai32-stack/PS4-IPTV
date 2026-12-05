@@ -1986,8 +1986,7 @@ namespace {
                                                  {"saturation", saturation[imageEnhancement]},
                                                  // i18n-exempt: mpv property name, not UI text
                                                  {"gamma", gamma[imageEnhancement]},
-                                                  // i18n-exempt: mpv property name, not UI text
-                                                 {"hue", "0"}});
+                                                  {"hue", "0"}}); // i18n-exempt: mpv property name, not UI text
                     static const int dim[] = {0, -10, -25, -40};
                     app.playback().applyOptions({{"brightness", std::to_string(dim[sleepMode])}}); // i18n-exempt: mpv property name, not UI text
                     break;
