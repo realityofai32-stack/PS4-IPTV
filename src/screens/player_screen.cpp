@@ -507,7 +507,7 @@ namespace {
                         *values[safeControl] = std::min(std::max(picked, 0), 100);
                         settings.imageControlsCustomized = true;
                         const auto mpvValue = [](int v) { return std::to_string((v - 50) * 2); };
-                        const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"};
+                        const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"}; // i18n-exempt: mpv property names, not UI text
                         std::string value = mpvValue(*values[safeControl]);
                         if (safeControl == 0) {
                             static const int dim[] = {0, -10, -25, -40};
@@ -699,7 +699,7 @@ namespace {
                 pb.applyOptions({{"contrast", std::to_string((image.imageContrast - 50) * 2)},
                                  {"saturation", std::to_string((image.imageSaturation - 50) * 2)},
                                  {"gamma", std::to_string((image.imageGamma - 50) * 2)},
-                                 {"hue", std::to_string((image.imageHue - 50) * 2)}});
+                                 {"hue", std::to_string((image.imageHue - 50) * 2)}}); // i18n-exempt: mpv property name, not UI text
             } else {
                 pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
                                  {"saturation", filterSaturation[imageEnhancement]},
