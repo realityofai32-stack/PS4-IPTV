@@ -122,6 +122,11 @@ std::string SettingsStore::serialize() const {
     root.set("videoCrop", json::Value::makeString(display::cropKey(settings.videoCrop)));
     root.set("zoom", json::Value::makeInt(display::clampZoom(settings.zoomPercent)));
     root.set("hlsQuality", json::Value::makeInt(std::min(std::max(settings.hlsQualityIndex, 0), 3)));
+    root.set("imageBrightness", json::Value::makeInt(std::min(std::max(settings.imageBrightness, 0), 100)));
+    root.set("imageContrast", json::Value::makeInt(std::min(std::max(settings.imageContrast, 0), 100)));
+    root.set("imageSaturation", json::Value::makeInt(std::min(std::max(settings.imageSaturation, 0), 100)));
+    root.set("imageGamma", json::Value::makeInt(std::min(std::max(settings.imageGamma, 0), 100)));
+    root.set("imageHue", json::Value::makeInt(std::min(std::max(settings.imageHue, 0), 100)));
     root.set("retryDownloads", json::Value::makeBool(settings.retryDownloads));
     root.set("resumeDownloadsOnStart", json::Value::makeBool(settings.resumeDownloadsOnStart));
     root.set("language", json::Value::makeString(settings.language == "tr" ? "tr" : settings.language == "es" ? "es" : "en"));
@@ -184,6 +189,11 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
     }
     s.zoomPercent = display::clampZoom((int) root["zoom"].asInt(100));
     s.hlsQualityIndex = std::min(std::max((int) root["hlsQuality"].asInt(0), 0), 3);
+    s.imageBrightness = std::min(std::max((int) root["imageBrightness"].asInt(50), 0), 100);
+    s.imageContrast = std::min(std::max((int) root["imageContrast"].asInt(50), 0), 100);
+    s.imageSaturation = std::min(std::max((int) root["imageSaturation"].asInt(50), 0), 100);
+    s.imageGamma = std::min(std::max((int) root["imageGamma"].asInt(50), 0), 100);
+    s.imageHue = std::min(std::max((int) root["imageHue"].asInt(50), 0), 100);
     s.retryDownloads = root["retryDownloads"].asBool(s.retryDownloads);
     s.resumeDownloadsOnStart = root["resumeDownloadsOnStart"].asBool(s.resumeDownloadsOnStart);
     // the language is only honoured from files written since the Language setting exists (version 2)
