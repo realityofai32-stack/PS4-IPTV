@@ -1181,6 +1181,19 @@ namespace i18n {
             {"settings.image_profile_rename.desc", "Seçili ekran profilinin adını değiştirin."},
             {"settings.image_profile.rename_invalid", "1–32 karakter kullanın; / veya \\ eklemeyin."},
             {"settings.image_profile.renamed", "Görüntü profili yeniden adlandırıldı"},
+
+            {"settings.image_profiles_backup.export", "Görüntü profillerini yedekle"},
+            {"settings.image_profiles_backup.export.short", "Kaydet"},
+            {"settings.image_profiles_backup.export.desc", "Üç profili ve etkin profili bir JSON dosyasına kaydeder. Varsa bağlı USB sürücüsü kullanılır; yoksa uygulamanın dahili verilerine kaydedilir."},
+            {"settings.image_profiles_backup.exported", "Yedek şuraya kaydedildi: {0}"},
+            {"settings.image_profiles_backup.failed", "Görüntü profili yedeği kaydedilemedi."},
+            {"settings.image_profiles_backup.import", "Görüntü profili yedeğini geri yükle"},
+            {"settings.image_profiles_backup.import.short", "Geri yükle"},
+            {"settings.image_profiles_backup.import.desc", "V7_Player_image_profiles.json dosyasından üç profili geri yükler. Önce USB sürücülerini, sonra dahili yedeği arar."},
+            {"settings.image_profiles_backup.confirm", "Üç mevcut profil yedekteki profillerle değiştirilecek ve kayıtlı profil seçilecek. Devam edilsin mi?"},
+            {"settings.image_profiles_backup.missing", "USB veya dahili depolamada görüntü profili yedeği bulunamadı."},
+            {"settings.image_profiles_backup.invalid", "Yedek geçersiz veya bozuk. Mevcut profiller değiştirilmedi."},
+            {"settings.image_profiles_backup.restored", "Görüntü profilleri geri yüklendi."},
     };
 
     extern const size_t STRINGS_TR_COUNT = sizeof(STRINGS_TR) / sizeof(STRINGS_TR[0]);
