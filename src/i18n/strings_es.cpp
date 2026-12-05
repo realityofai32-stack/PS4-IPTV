@@ -1172,6 +1172,8 @@ namespace i18n {
             {"localmedia.usb_denied_meta", "Sin acceso"},
             {"player.local_file", "Archivo local"},
             {"info.source_local", "archivo local"},
+            {"settings.image_profile", "Perfil de imagen"},
+            {"settings.image_profile.desc", "Selecciona una calibración independiente para cada pantalla. Los cinco controles de imagen se guardan en el perfil activo ({0})."},
     };
 
     extern const size_t STRINGS_ES_COUNT = sizeof(STRINGS_ES) / sizeof(STRINGS_ES[0]);
