@@ -2032,6 +2032,7 @@ namespace {
                     int *values[] = {&s.imageBrightness, &s.imageContrast, &s.imageSaturation, &s.imageGamma, &s.imageHue};
                     *values[control] = std::min(std::max(c, 0), 100);
                     s.imageControlsCustomized = true;
+                    imageEnhancement = 9; // Editing any control switches the displayed preset to Custom.
                     storeActiveImageProfile(s);
                     const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"}; // i18n-exempt: mpv property names, not UI text
                     int value = (*values[control] - 50) * 2;
