@@ -88,6 +88,22 @@ namespace {
     }
     // i18n-exempt-end
 
+    const char *imageEnhancementNameKey(int index) {
+        static const char *keys[] = {"player.image_enhancement_off", "player.image_enhancement_soft",
+            "player.image_enhancement_strong", "player.image_enhancement_cinema", "player.image_enhancement_vivid",
+            "player.image_enhancement_natural_plus", "player.image_enhancement_movie", "player.image_enhancement_live",
+            "player.image_enhancement_sports", "player.image_enhancement_custom"};
+        return keys[std::min(std::max(index, 0), 9)];
+    }
+
+    const char *imageEnhancementDescKey(int index) {
+        static const char *keys[] = {"player.image_enhancement_desc_off", "player.image_enhancement_desc_soft",
+            "player.image_enhancement_desc_strong", "player.image_enhancement_desc_cinema", "player.image_enhancement_desc_vivid",
+            "player.image_enhancement_desc_natural_plus", "player.image_enhancement_desc_movie", "player.image_enhancement_desc_live",
+            "player.image_enhancement_desc_sports", "player.image_enhancement_desc_custom"};
+        return keys[std::min(std::max(index, 0), 9)];
+    }
+
     const char *statusKey(stability::Status s) {
         switch (s) {
             case stability::Status::Opening:
@@ -396,9 +412,9 @@ namespace {
             // precise absolute seeks for the resume start (mpv 0.34.1 default, set explicitly against configs)
             pb.applyOptions({{"hr-seek", "default"}});
             pb.applyOptions(display::mpvOptions(geometry, (int) theme::SCREEN_W, (int) theme::SCREEN_H));
-            static const char *filterContrast[] = {"0", "4", "8", "3", "7"};
-            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12"};
-            static const char *filterGamma[] = {"0", "0", "0", "2", "0"};
+            static const char *filterContrast[] = {"0", "4", "8", "3", "7", "2", "2", "5", "8"};
+            static const char *filterSaturation[] = {"0", "4", "10", "-3", "12", "3", "-2", "7", "10"};
+            static const char *filterGamma[] = {"0", "0", "0", "2", "0", "1", "2", "0", "-1"};
             pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
                              {"saturation", filterSaturation[imageEnhancement]},
                              // i18n-exempt: mpv property name, not UI text
@@ -1581,10 +1597,7 @@ namespace {
                     break;
                 case Row::ImageEnhancement:
                     name = tr("player.image_enhancement");
-                    detail = tr(imageEnhancement == 0 ? "player.image_enhancement_desc_off" :
-                                imageEnhancement == 1 ? "player.image_enhancement_desc_soft" :
-                                imageEnhancement == 2 ? "player.image_enhancement_desc_strong" :
-                                imageEnhancement == 3 ? "player.image_enhancement_desc_cinema" : "player.image_enhancement_desc_vivid");
+                    detail = tr(imageEnhancementDescKey(imageEnhancement));
                     break;
                 case Row::SleepMode:
                     name = tr("player.sleep_mode");
@@ -1900,9 +1913,8 @@ namespace {
                     break;
                 case Row::ImageEnhancement:
                     title = tr("player.image_enhancement");
-                    names = {tr("player.image_enhancement_off"), tr("player.image_enhancement_soft"),
-                             tr("player.image_enhancement_strong"), tr("player.image_enhancement_cinema"),
-                             tr("player.image_enhancement_vivid")};
+                    names.clear();
+                    for (int i = 0; i <= 9; ++i) names.push_back(tr(imageEnhancementNameKey(i)));
                     current = imageEnhancement;
                     break;
                 case Row::SleepMode:
@@ -1973,22 +1985,34 @@ namespace {
                     break;
                 }
                 case Row::ImageEnhancement:
-                    imageEnhancement = std::min(std::max(c, 0), 4);
-                    s.imageControlsCustomized = false;
+                    imageEnhancement = std::min(std::max(c, 0), 9);
+                    s.imageControlsCustomized = imageEnhancement == 9;
+                    if (imageEnhancement == 9) storeActiveImageProfile(s);
                     {
                         std::string err;
                         if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
                     }
-                    static const char *contrast[] = {"0", "4", "8", "3", "7"};
-                    static const char *saturation[] = {"0", "4", "10", "-3", "12"};
-                    static const char *gamma[] = {"0", "0", "0", "2", "0"};
-                    app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
-                                                 {"saturation", saturation[imageEnhancement]},
-                                                 // i18n-exempt: mpv property name, not UI text
-                                                 {"gamma", gamma[imageEnhancement]},
-                                                  {"hue", "0"}}); // i18n-exempt: mpv property name, not UI text
-                    static const int dim[] = {0, -10, -25, -40};
-                    app.playback().applyOptions({{"brightness", std::to_string(dim[sleepMode])}}); // i18n-exempt: mpv property name, not UI text
+                    if (imageEnhancement == 9) {
+                        const int values[] = {s.imageBrightness, s.imageContrast, s.imageSaturation, s.imageGamma, s.imageHue};
+                        const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"}; // i18n-exempt: mpv property names, not UI text
+                        static const int dim[] = {0, -10, -25, -40};
+                        for (int i = 0; i < 5; ++i) {
+                            int value = (values[i] - 50) * 2;
+                            if (i == 0) value = std::min(100, std::max(-100, value + dim[sleepMode]));
+                            app.playback().applyOptions({{properties[i], std::to_string(value)}});
+                        }
+                    } else {
+                        static const char *contrast[] = {"0", "4", "8", "3", "7", "2", "2", "5", "8"};
+                        static const char *saturation[] = {"0", "4", "10", "-3", "12", "3", "-2", "7", "10"};
+                        static const char *gamma[] = {"0", "0", "0", "2", "0", "1", "2", "0", "-1"};
+                        static const int brightness[] = {0, 0, 0, 0, 0, 2, 1, 0, -2};
+                        static const int dim[] = {0, -10, -25, -40};
+                        app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
+                                                     {"saturation", saturation[imageEnhancement]},
+                                                     {"gamma", gamma[imageEnhancement]},
+                                                     {"hue", "0"},
+                                                     {"brightness", std::to_string(std::min(100, std::max(-100, brightness[imageEnhancement] + dim[sleepMode])))}}); // i18n-exempt: mpv property names, not UI text
+                    }
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
