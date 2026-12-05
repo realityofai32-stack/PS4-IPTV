@@ -923,6 +923,33 @@ namespace {
             };
             items.push_back(imageProfile);
 
+            SettingItem renameImageProfile;
+            renameImageProfile.caption = tr("settings.image_profile_rename");
+            renameImageProfile.info = [&s] {
+                return s.imageProfiles[(size_t) std::min(std::max(s.activeImageProfile, 0), 2)].name;
+            };
+            renameImageProfile.run = [this, &s] {
+                int active = std::min(std::max(s.activeImageProfile, 0), 2);
+                app.push(screens::makeKeyboard(app, tr("settings.image_profile_rename"), s.imageProfiles[(size_t) active].name,
+                                               false, [this, &s, active](const std::string &name) {
+                    if (name.empty() || name.size() > 32 || name.find('/') != std::string::npos
+                        || name.find('\\') != std::string::npos) {
+                        app.toast(tr("settings.image_profile.rename_invalid"), ToastKind::Error);
+                        return;
+                    }
+                    s.imageProfiles[(size_t) active].name = name;
+                    if (!cats[CAT_VIDEO].items.empty()) {
+                        cats[CAT_VIDEO].items[0].options[(size_t) active] = name;
+                    }
+                    save();
+                    list->reload();
+                    refreshPanel();
+                    app.toast(tr("settings.image_profile.renamed"), ToastKind::Success);
+                }));
+            };
+            renameImageProfile.describe = [] { return tr("settings.image_profile_rename.desc"); };
+            items.push_back(renameImageProfile);
+
             SettingItem aspect;
             aspect.kind = Kind::Choice;
             aspect.caption = tr("settings.aspect");
