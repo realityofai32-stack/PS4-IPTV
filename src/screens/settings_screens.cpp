@@ -91,7 +91,7 @@ namespace {
 
     bool validImageProfileName(const std::string &name) {
         return !name.empty() && name.size() <= 32 && name.find('/') == std::string::npos
-               && name.find('\\\\') == std::string::npos;
+               && name.find('\\') == std::string::npos;
     }
 
     std::string serializeImageProfilesBackup(const Settings &s) {
