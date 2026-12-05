@@ -477,13 +477,20 @@ namespace {
             app.push(screens::makeChoicePicker(app, tr("player.image_enhancement"), names, imageEnhancement, [this](int picked) {
                 if (picked >= 0) {
                     imageEnhancement = std::min(std::max(picked, 0), 4);
+                    Settings &imageSettings = app.settings().get();
+                    imageSettings.imageControlsCustomized = false;
+                    std::string settingsError;
+                    if (!app.settings().save(&settingsError)) LOG_E("settings", "save failed: %s", settingsError.c_str());
                     static const char *contrast[] = {"0", "4", "8", "3", "7"};
                     static const char *saturation[] = {"0", "4", "10", "-3", "12"};
                     static const char *gamma[] = {"0", "0", "0", "2", "0"};
                     app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
                                                  {"saturation", saturation[imageEnhancement]},
                                                  // i18n-exempt: mpv property name, not UI text
-                                                 {"gamma", gamma[imageEnhancement]}});
+                                                 {"gamma", gamma[imageEnhancement]},
+                                                 {"hue", "0"}});
+                    static const int dim[] = {0, -10, -25, -40};
+                    app.playback().applyOptions({{"brightness", std::to_string(dim[sleepMode])}}); // i18n-exempt: mpv property name, not UI text
                 }
                 openGeometryMenu();
             }));
