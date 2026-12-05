@@ -1175,6 +1175,8 @@ namespace i18n {
             {"player.sleep_timer_desc_off", "Zamanlayıcı kapalı"},
             {"player.sleep_timer_desc_active", "Süre dolunca oynatma durdurulur"},
             {"player.sleep_timer_finished", "Zamanlayıcı sona erdi; oynatma durduruldu"},
+            {"settings.image_profile", "Görüntü profili"},
+            {"settings.image_profile.desc", "Her ekran için ayrı bir kalibrasyon seçin. Beş görüntü kontrolü etkin profile kaydedilir ({0})."},
     };
 
     extern const size_t STRINGS_TR_COUNT = sizeof(STRINGS_TR) / sizeof(STRINGS_TR[0]);
