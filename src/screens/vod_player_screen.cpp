@@ -1974,13 +1974,21 @@ namespace {
                 }
                 case Row::ImageEnhancement:
                     imageEnhancement = std::min(std::max(c, 0), 4);
+                    s.imageControlsCustomized = false;
+                    {
+                        std::string err;
+                        if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
+                    }
                     static const char *contrast[] = {"0", "4", "8", "3", "7"};
                     static const char *saturation[] = {"0", "4", "10", "-3", "12"};
                     static const char *gamma[] = {"0", "0", "0", "2", "0"};
                     app.playback().applyOptions({{"contrast", contrast[imageEnhancement]},
                                                  {"saturation", saturation[imageEnhancement]},
                                                  // i18n-exempt: mpv property name, not UI text
-                                                 {"gamma", gamma[imageEnhancement]}});
+                                                 {"gamma", gamma[imageEnhancement]},
+                                                  {"hue", "0"}});
+                    static const int dim[] = {0, -10, -25, -40};
+                    app.playback().applyOptions({{"brightness", std::to_string(dim[sleepMode])}}); // i18n-exempt: mpv property name, not UI text
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
