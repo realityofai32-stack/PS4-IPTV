@@ -388,7 +388,9 @@ namespace {
                 tr("geometry.aspect"), tr("geometry.crop"), tr("geometry.zoom"),
                 tr("geometry.pos_x"), tr("geometry.pos_y"), tr("geometry.reset"), tr("options.display_default"),
                 tr("player.hls_quality"), tr("player.black_screen"), tr("player.sleep_timer"),
-                tr("player.image_enhancement"), tr("player.sleep_mode")
+                tr("player.image_enhancement"), tr("player.sleep_mode"),
+                tr("player.image_brightness"), tr("player.image_contrast"), tr("player.image_saturation"),
+                tr("player.image_gamma"), tr("player.image_hue")
             };
             std::vector<std::string> details = {
                 screens::aspectName(geometry.aspect), screens::cropName(geometry.crop), screens::zoomName(geometry.zoom),
@@ -403,7 +405,10 @@ namespace {
                    imageEnhancement == 2 ? "player.image_enhancement_desc_strong" :
                    imageEnhancement == 3 ? "player.image_enhancement_desc_cinema" : "player.image_enhancement_desc_vivid"),
                 tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
-                   sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep")
+                   sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep"),
+                std::to_string(app.settings().get().imageBrightness), std::to_string(app.settings().get().imageContrast),
+                std::to_string(app.settings().get().imageSaturation), std::to_string(app.settings().get().imageGamma),
+                std::to_string(app.settings().get().imageHue)
             };
             app.push(screens::makeMenu(app, tr("options.video"), names, -1, [this](int choice) {
                 if (choice < 0) {
@@ -422,6 +427,8 @@ namespace {
                     openImageEnhancementChoice();
                 } else if (choice == 11) {
                     openSleepModeChoice();
+                } else if (choice >= 12 && choice <= 16) {
+                    openImageControlChoice(choice - 12);
                 } else if (choice == 5) {
                     geometry = display::defaults();
                     applyGeometry();
@@ -480,6 +487,32 @@ namespace {
                 }
                 openGeometryMenu();
             }));
+        }
+
+        void openImageControlChoice(int control) {
+            static const char *keys[] = {"player.image_brightness", "player.image_contrast", "player.image_saturation",
+                                         "player.image_gamma", "player.image_hue"};
+            std::vector<std::string> names;
+            names.reserve(101);
+            for (int value = 0; value <= 100; ++value) names.push_back(std::to_string(value));
+            Settings &s = app.settings().get();
+            int *values[] = {&s.imageBrightness, &s.imageContrast, &s.imageSaturation, &s.imageGamma, &s.imageHue};
+            const int safeControl = std::min(std::max(control, 0), 4);
+            app.push(screens::makeChoicePicker(app, tr(keys[safeControl]), names, *values[safeControl],
+                [this, safeControl](int picked) {
+                    if (picked >= 0) {
+                        Settings &settings = app.settings().get();
+                        int *values[] = {&settings.imageBrightness, &settings.imageContrast, &settings.imageSaturation,
+                                         &settings.imageGamma, &settings.imageHue};
+                        *values[safeControl] = std::min(std::max(picked, 0), 100);
+                        const auto mpvValue = [](int v) { return std::to_string((v - 50) * 2); };
+                        const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"};
+                        app.playback().applyOptions({{properties[safeControl], mpvValue(*values[safeControl])}});
+                        std::string err;
+                        if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
+                    }
+                    openGeometryMenu();
+                }));
         }
 
         void openSleepModeChoice() {
