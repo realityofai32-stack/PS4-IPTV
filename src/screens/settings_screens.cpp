@@ -12,6 +12,8 @@
 #include <algorithm>
 
 #include "common.h"
+#include "../core/json.h"
+#include "../platform/fs.h"
 #include "../ui/option_input.h"
 #include "build_info.h"
 #include "../downloads/download_model.h"
@@ -66,6 +68,96 @@ namespace {
             return tr("common.unknown");
         }
         return bytes == 0 ? tr("settings.empty") : dl::formatBytes(bytes);
+    }
+
+    // Image-profile backups are portable JSON files. Prefer USB storage, but keep an internal copy if no USB is mounted.
+    const char *IMAGE_PROFILES_BACKUP = "V7_Player_image_profiles.json";
+
+    std::string imageProfilesBackupPath(bool writing) {
+        for (int i = 0; i < 8; ++i) {
+            const std::string roots[] = {"/usb" + std::to_string(i), "/mnt/usb" + std::to_string(i)};
+            for (const auto &root: roots) {
+                if (!fs::isDir(root)) {
+                    continue;
+                }
+                std::string path = fs::join(root, IMAGE_PROFILES_BACKUP);
+                if (writing || fs::exists(path)) {
+                    return path;
+                }
+            }
+        }
+        return fs::join(APP_DATA_DIR, "image-profiles-backup.json");
+    }
+
+    bool validImageProfileName(const std::string &name) {
+        return !name.empty() && name.size() <= 32 && name.find('/') == std::string::npos
+               && name.find('\\\\') == std::string::npos;
+    }
+
+    std::string serializeImageProfilesBackup(const Settings &s) {
+        json::Value root = json::Value::makeObject();
+        root.set("type", json::Value::makeString("v7-image-profiles"));
+        root.set("version", json::Value::makeInt(1));
+        root.set("activeImageProfile", json::Value::makeInt(std::min(std::max(s.activeImageProfile, 0), 2)));
+        json::Value profiles = json::Value::makeArray();
+        for (size_t i = 0; i < s.imageProfiles.size() && i < 3; ++i) {
+            const ImageProfile &p = s.imageProfiles[i];
+            json::Value profile = json::Value::makeObject();
+            profile.set("name", json::Value::makeString(p.name));
+            profile.set("brightness", json::Value::makeInt(std::min(std::max(p.brightness, 0), 100)));
+            profile.set("contrast", json::Value::makeInt(std::min(std::max(p.contrast, 0), 100)));
+            profile.set("saturation", json::Value::makeInt(std::min(std::max(p.saturation, 0), 100)));
+            profile.set("gamma", json::Value::makeInt(std::min(std::max(p.gamma, 0), 100)));
+            profile.set("hue", json::Value::makeInt(std::min(std::max(p.hue, 0), 100)));
+            profiles.push(std::move(profile));
+        }
+        root.set("profiles", std::move(profiles));
+        return json::write(root);
+    }
+
+    bool parseImageProfilesBackup(const std::string &text, std::vector<ImageProfile> &profiles, int &active,
+                                  std::string &error) {
+        json::Value root;
+        if (!json::parse(text, root, &error) || !root.isObject()
+            || root["type"].asString() != "v7-image-profiles" || root["version"].asInt(0) != 1
+            || !root["profiles"].isArray() || root["profiles"].items().size() != 3) {
+            error = "invalid image profile backup";
+            return false;
+        }
+        active = (int) root["activeImageProfile"].asInt(0);
+        if (active < 0 || active > 2) {
+            error = "invalid active image profile";
+            return false;
+        }
+        profiles.clear();
+        for (const auto &v: root["profiles"].items()) {
+            if (!v.isObject()) {
+                error = "invalid image profile";
+                return false;
+            }
+            ImageProfile p;
+            p.name = v["name"].asString();
+            if (!validImageProfileName(p.name)) {
+                error = "invalid image profile name";
+                return false;
+            }
+            const char *keys[] = {"brightness", "contrast", "saturation", "gamma", "hue"};
+            int values[5];
+            for (int i = 0; i < 5; ++i) {
+                values[i] = (int) v[keys[i]].asInt(-1);
+                if (values[i] < 0 || values[i] > 100) {
+                    error = "image profile value out of range";
+                    return false;
+                }
+            }
+            p.brightness = values[0];
+            p.contrast = values[1];
+            p.saturation = values[2];
+            p.gamma = values[3];
+            p.hue = values[4];
+            profiles.push_back(p);
+        }
+        return true;
     }
 
     // one cell of the accent palette: swatch, name, a check mark on the colour in use
@@ -949,6 +1041,64 @@ namespace {
             };
             renameImageProfile.describe = [] { return tr("settings.image_profile_rename.desc"); };
             items.push_back(renameImageProfile);
+
+            SettingItem exportImageProfiles;
+            exportImageProfiles.caption = tr("settings.image_profiles_backup.export");
+            exportImageProfiles.info = [] { return tr("settings.export"); };
+            exportImageProfiles.run = [this, &s] {
+                std::string path = imageProfilesBackupPath(true);
+                std::string error;
+                if (!fs::writeFileAtomic(path, serializeImageProfilesBackup(s), &error)) {
+                    LOG_E("settings", "image profile backup export failed: %s", error.c_str());
+                    app.toast(tr("settings.image_profiles_backup.failed"), ToastKind::Error);
+                    return;
+                }
+                app.toast(tr("settings.image_profiles_backup.exported", {fs::shownPath(path)}), ToastKind::Success);
+            };
+            exportImageProfiles.describe = [] { return tr("settings.image_profiles_backup.export.desc"); };
+            items.push_back(exportImageProfiles);
+
+            SettingItem importImageProfiles;
+            importImageProfiles.caption = tr("settings.image_profiles_backup.import");
+            importImageProfiles.info = [] { return tr("settings.restore"); };
+            importImageProfiles.run = [this, &s] {
+                const std::string path = imageProfilesBackupPath(false);
+                if (!fs::exists(path)) {
+                    app.toast(tr("settings.image_profiles_backup.missing"), ToastKind::Error);
+                    return;
+                }
+                confirm(tr("settings.image_profiles_backup.import"), tr("settings.image_profiles_backup.confirm"),
+                        tr("settings.restore"), [this, &s, path] {
+                    std::string text, error;
+                    if (!fs::readFile(path, text, 64 * 1024, &error)) {
+                        LOG_E("settings", "image profile backup read failed: %s", error.c_str());
+                        app.toast(tr("settings.image_profiles_backup.invalid"), ToastKind::Error);
+                        return;
+                    }
+                    std::vector<ImageProfile> profiles;
+                    int active = 0;
+                    if (!parseImageProfilesBackup(text, profiles, active, error)) {
+                        LOG_E("settings", "image profile backup validation failed: %s", error.c_str());
+                        app.toast(tr("settings.image_profiles_backup.invalid"), ToastKind::Error);
+                        return;
+                    }
+                    Settings previous = s;
+                    s.imageProfiles = profiles;
+                    s.activeImageProfile = active;
+                    loadActiveImageProfile(s);
+                    if (!app.settings().save(&error)) {
+                        s = previous;
+                        LOG_E("settings", "image profile backup restore save failed: %s", error.c_str());
+                        app.toast(tr("settings.save_failed"), ToastKind::Error);
+                        return;
+                    }
+                    list->reload();
+                    refreshPanel();
+                    app.toast(tr("settings.image_profiles_backup.restored"), ToastKind::Success);
+                });
+            };
+            importImageProfiles.describe = [] { return tr("settings.image_profiles_backup.import.desc"); };
+            items.push_back(importImageProfiles);
 
             SettingItem aspect;
             aspect.kind = Kind::Choice;
