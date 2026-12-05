@@ -513,6 +513,7 @@ namespace {
                                          &settings.imageGamma, &settings.imageHue};
                         *values[safeControl] = std::min(std::max(picked, 0), 100);
                         settings.imageControlsCustomized = true;
+                        storeActiveImageProfile(settings);
                         const auto mpvValue = [](int v) { return std::to_string((v - 50) * 2); };
                         const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"}; // i18n-exempt: mpv property names, not UI text
                         std::string value = mpvValue(*values[safeControl]);
