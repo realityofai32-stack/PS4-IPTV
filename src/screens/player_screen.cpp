@@ -527,8 +527,12 @@ namespace {
             app.push(screens::makeChoicePicker(app, tr("player.sleep_mode"), names, sleepMode, [this](int picked) {
                 if (picked >= 0) {
                     sleepMode = std::min(std::max(picked, 0), 3);
-                    static const char *brightness[] = {"0", "-10", "-25", "-40"};
-                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
+                    static const int brightness[] = {0, -10, -25, -40};
+                    int value = brightness[sleepMode];
+                    if (app.settings().get().imageControlsCustomized) {
+                        value = std::min(100, std::max(-100, (app.settings().get().imageBrightness - 50) * 2 + value));
+                    }
+                    app.playback().applyOptions({{"brightness", std::to_string(value)}}); // i18n-exempt: mpv property name, not UI text
                 }
                 openGeometryMenu();
             }));
