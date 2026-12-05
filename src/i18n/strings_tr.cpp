@@ -1177,6 +1177,10 @@ namespace i18n {
             {"player.sleep_timer_finished", "Zamanlayıcı sona erdi; oynatma durduruldu"},
             {"settings.image_profile", "Görüntü profili"},
             {"settings.image_profile.desc", "Her ekran için ayrı bir kalibrasyon seçin. Beş görüntü kontrolü etkin profile kaydedilir ({0})."},
+            {"settings.image_profile_rename", "Görüntü profilini yeniden adlandır"},
+            {"settings.image_profile_rename.desc", "Seçili ekran profilinin adını değiştirin."},
+            {"settings.image_profile.rename_invalid", "1–32 karakter kullanın; / veya \\ eklemeyin."},
+            {"settings.image_profile.renamed", "Görüntü profili yeniden adlandırıldı"},
     };
 
     extern const size_t STRINGS_TR_COUNT = sizeof(STRINGS_TR) / sizeof(STRINGS_TR[0]);
