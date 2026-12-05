@@ -1178,6 +1178,19 @@ namespace i18n {
             {"settings.image_profile_rename.desc", "Cambia el nombre del perfil de pantalla seleccionado."},
             {"settings.image_profile.rename_invalid", "Usa entre 1 y 32 caracteres y no incluyas / ni \\."},
             {"settings.image_profile.renamed", "Perfil de imagen renombrado"},
+
+            {"settings.image_profiles_backup.export", "Exportar copia de perfiles"},
+            {"settings.image_profiles_backup.export.short", "Guardar"},
+            {"settings.image_profiles_backup.export.desc", "Guarda los tres perfiles y el perfil activo en un archivo JSON. Se usa una memoria USB conectada si está disponible; de lo contrario, se guarda dentro de los datos de la aplicación."},
+            {"settings.image_profiles_backup.exported", "Copia guardada en {0}"},
+            {"settings.image_profiles_backup.failed", "No se pudo guardar la copia de los perfiles."},
+            {"settings.image_profiles_backup.import", "Restaurar copia de perfiles"},
+            {"settings.image_profiles_backup.import.short", "Restaurar"},
+            {"settings.image_profiles_backup.import.desc", "Restaura los tres perfiles desde V7_Player_image_profiles.json. Busca primero en las memorias USB y luego en la copia interna."},
+            {"settings.image_profiles_backup.confirm", "Se reemplazarán los tres perfiles actuales y se seleccionará el perfil guardado en la copia. ¿Continuar?"},
+            {"settings.image_profiles_backup.missing", "No se encontró una copia de perfiles en USB ni en el almacenamiento interno."},
+            {"settings.image_profiles_backup.invalid", "La copia no es válida o está dañada. Los perfiles actuales no se modificaron."},
+            {"settings.image_profiles_backup.restored", "Perfiles de imagen restaurados."},
     };
 
     extern const size_t STRINGS_ES_COUNT = sizeof(STRINGS_ES) / sizeof(STRINGS_ES[0]);
