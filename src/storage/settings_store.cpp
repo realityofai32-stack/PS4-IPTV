@@ -128,6 +128,19 @@ std::string SettingsStore::serialize() const {
     root.set("imageGamma", json::Value::makeInt(std::min(std::max(settings.imageGamma, 0), 100)));
     root.set("imageHue", json::Value::makeInt(std::min(std::max(settings.imageHue, 0), 100)));
     root.set("imageControlsCustomized", json::Value::makeBool(settings.imageControlsCustomized));
+    json::Value profiles = json::Value::makeArray();
+    for (size_t i = 0; i < settings.imageProfiles.size() && i < 3; i++) {
+        const ImageProfile &p = settings.imageProfiles[i];
+        json::Value profile = json::Value::makeObject();
+        profile.set("name", json::Value::makeString(p.name));
+        profile.set("brightness", json::Value::makeInt(std::min(std::max(p.brightness, 0), 100)));
+        profile.set("contrast", json::Value::makeInt(std::min(std::max(p.contrast, 0), 100)));
+        profile.set("saturation", json::Value::makeInt(std::min(std::max(p.saturation, 0), 100)));
+        profile.set("gamma", json::Value::makeInt(std::min(std::max(p.gamma, 0), 100)));
+        profile.set("hue", json::Value::makeInt(std::min(std::max(p.hue, 0), 100)));
+        profiles.push(std::move(profile));
+    }
+    root.set("imageProfiles", std::move(profiles));
     root.set("retryDownloads", json::Value::makeBool(settings.retryDownloads));
     root.set("resumeDownloadsOnStart", json::Value::makeBool(settings.resumeDownloadsOnStart));
     root.set("language", json::Value::makeString(settings.language == "tr" ? "tr" : settings.language == "es" ? "es" : "en"));
@@ -196,6 +209,25 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
     s.imageGamma = std::min(std::max((int) root["imageGamma"].asInt(50), 0), 100);
     s.imageHue = std::min(std::max((int) root["imageHue"].asInt(50), 0), 100);
     s.imageControlsCustomized = root["imageControlsCustomized"].asBool(false);
+    // Newer builds can store three display profiles; missing or malformed entries keep safe defaults.
+    const auto &savedProfiles = root["imageProfiles"].items();
+    for (size_t i = 0; i < savedProfiles.size() && i < s.imageProfiles.size(); i++) {
+        const json::Value &v = savedProfiles[i];
+        if (!v.isObject()) {
+            continue;
+        }
+        ImageProfile &p = s.imageProfiles[i];
+        std::string name = v["name"].asString(p.name);
+        if (!name.empty() && name.size() <= 32 && name.find('/') == std::string::npos
+            && name.find('\\\\') == std::string::npos) {
+            p.name = name;
+        }
+        p.brightness = std::min(std::max((int) v["brightness"].asInt(50), 0), 100);
+        p.contrast = std::min(std::max((int) v["contrast"].asInt(50), 0), 100);
+        p.saturation = std::min(std::max((int) v["saturation"].asInt(50), 0), 100);
+        p.gamma = std::min(std::max((int) v["gamma"].asInt(50), 0), 100);
+        p.hue = std::min(std::max((int) v["hue"].asInt(50), 0), 100);
+    }
     s.retryDownloads = root["retryDownloads"].asBool(s.retryDownloads);
     s.resumeDownloadsOnStart = root["resumeDownloadsOnStart"].asBool(s.resumeDownloadsOnStart);
     // the language is only honoured from files written since the Language setting exists (version 2)
