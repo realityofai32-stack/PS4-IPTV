@@ -26,6 +26,16 @@ const std::vector<int> &nextCardChoices();
 // a stored / chosen value -> one of nextCardChoices() (the nearest; 45 when it is not a number of seconds)
 int clampNextCardSeconds(int seconds);
 
+// Saved image calibration for a physical display. Values use the same 0-100 scale as playback controls.
+struct ImageProfile {
+    std::string name;
+    int brightness = 50;
+    int contrast = 50;
+    int saturation = 50;
+    int gamma = 50;
+    int hue = 50;
+};
+
 struct Settings {
     StreamFormat streamFormat = StreamFormat::Auto;
     StabilityPreset stability = StabilityPreset::Balanced;
@@ -64,6 +74,12 @@ struct Settings {
     int imageHue = 50;
     // Becomes true after the user changes an individual control; lets presets remain defaults until then.
     bool imageControlsCustomized = false;
+    // Three independently named display calibrations; current playback controls remain backward compatible.
+    std::vector<ImageProfile> imageProfiles = {
+        {"Samsung", 50, 50, 50, 50, 50},
+        {"Dispositivo 2", 50, 50, 50, 50, 50},
+        {"Dispositivo 3", 50, 50, 50, 50, 50}
+    };
     // offline downloads
     bool retryDownloads = true;          // network loss: retry automatically with backoff
     bool resumeDownloadsOnStart = true;  // interrupted downloads continue when the app starts
