@@ -70,6 +70,7 @@ namespace {
         return bytes == 0 ? tr("settings.empty") : dl::formatBytes(bytes);
     }
 
+    // i18n-exempt-begin: JSON schema identifiers, filesystem paths and validation diagnostics are not UI text.
     // Image-profile backups are portable JSON files. Prefer USB storage, but keep an internal copy if no USB is mounted.
     const char *IMAGE_PROFILES_BACKUP = "V7_Player_image_profiles.json";
 
@@ -159,6 +160,8 @@ namespace {
         }
         return true;
     }
+
+    // i18n-exempt-end
 
     // one cell of the accent palette: swatch, name, a check mark on the colour in use
     struct PaletteCell {
@@ -1069,7 +1072,7 @@ namespace {
                     return;
                 }
                 confirm(tr("settings.image_profiles_backup.import"), tr("settings.image_profiles_backup.confirm"),
-                        tr("settings.restore"), [this, &s, path] {
+                        tr("settings.image_profiles_backup.import.short"), [this, &s, path] {
                     std::string text, error;
                     if (!fs::readFile(path, text, 64 * 1024, &error)) {
                         LOG_E("settings", "image profile backup read failed: %s", error.c_str());
