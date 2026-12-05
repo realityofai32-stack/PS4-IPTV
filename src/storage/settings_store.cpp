@@ -219,7 +219,7 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
         ImageProfile &p = s.imageProfiles[i];
         std::string name = v["name"].asString(p.name);
         if (!name.empty() && name.size() <= 32 && name.find('/') == std::string::npos
-            && name.find('\\\\') == std::string::npos) {
+            && name.find('\\') == std::string::npos) {
             p.name = name;
         }
         p.brightness = std::min(std::max((int) v["brightness"].asInt(50), 0), 100);
