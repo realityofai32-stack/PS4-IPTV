@@ -56,6 +56,12 @@ struct Settings {
     int zoomPercent = 100;
     // HLS policy shared by live TV, movies and series; 0=max, 1=min, 2<=2 Mbps, 3<=5 Mbps.
     int hlsQualityIndex = 0;
+    // Image controls use a user-facing 0–100 scale; 50 is neutral for each control.
+    int imageBrightness = 50;
+    int imageContrast = 50;
+    int imageSaturation = 50;
+    int imageGamma = 50;
+    int imageHue = 50;
     // offline downloads
     bool retryDownloads = true;          // network loss: retry automatically with backoff
     bool resumeDownloadsOnStart = true;  // interrupted downloads continue when the app starts
