@@ -128,6 +128,7 @@ std::string SettingsStore::serialize() const {
     root.set("imageGamma", json::Value::makeInt(std::min(std::max(settings.imageGamma, 0), 100)));
     root.set("imageHue", json::Value::makeInt(std::min(std::max(settings.imageHue, 0), 100)));
     root.set("imageControlsCustomized", json::Value::makeBool(settings.imageControlsCustomized));
+    root.set("activeImageProfile", json::Value::makeInt(std::min(std::max(settings.activeImageProfile, 0), 2)));
     json::Value profiles = json::Value::makeArray();
     for (size_t i = 0; i < settings.imageProfiles.size() && i < 3; i++) {
         const ImageProfile &p = settings.imageProfiles[i];
@@ -209,8 +210,16 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
     s.imageGamma = std::min(std::max((int) root["imageGamma"].asInt(50), 0), 100);
     s.imageHue = std::min(std::max((int) root["imageHue"].asInt(50), 0), 100);
     s.imageControlsCustomized = root["imageControlsCustomized"].asBool(false);
-    // Newer builds can store three display profiles; missing or malformed entries keep safe defaults.
+    // Newer builds can store three display profiles; migrate old global controls into Samsung once.
+    const bool hasSavedProfiles = root["imageProfiles"].isArray() && !root["imageProfiles"].items().empty();
     const auto &savedProfiles = root["imageProfiles"].items();
+    if (!hasSavedProfiles) {
+        s.imageProfiles[0].brightness = s.imageBrightness;
+        s.imageProfiles[0].contrast = s.imageContrast;
+        s.imageProfiles[0].saturation = s.imageSaturation;
+        s.imageProfiles[0].gamma = s.imageGamma;
+        s.imageProfiles[0].hue = s.imageHue;
+    }
     for (size_t i = 0; i < savedProfiles.size() && i < s.imageProfiles.size(); i++) {
         const json::Value &v = savedProfiles[i];
         if (!v.isObject()) {
@@ -227,6 +236,10 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
         p.saturation = std::min(std::max((int) v["saturation"].asInt(50), 0), 100);
         p.gamma = std::min(std::max((int) v["gamma"].asInt(50), 0), 100);
         p.hue = std::min(std::max((int) v["hue"].asInt(50), 0), 100);
+    }
+    s.activeImageProfile = std::min(std::max((int) root["activeImageProfile"].asInt(0), 0), 2);
+    if (hasSavedProfiles) {
+        loadActiveImageProfile(s);
     }
     s.retryDownloads = root["retryDownloads"].asBool(s.retryDownloads);
     s.resumeDownloadsOnStart = root["resumeDownloadsOnStart"].asBool(s.resumeDownloadsOnStart);
