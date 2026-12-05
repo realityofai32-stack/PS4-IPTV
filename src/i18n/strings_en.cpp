@@ -1174,6 +1174,10 @@ namespace i18n {
             {"info.source_local", "local file"},
             {"settings.image_profile", "Image profile"},
             {"settings.image_profile.desc", "Choose an independent calibration for each display. The five image controls are saved to the active profile ({0})."},
+            {"settings.image_profile_rename", "Rename image profile"},
+            {"settings.image_profile_rename.desc", "Change the name of the selected display profile."},
+            {"settings.image_profile.rename_invalid", "Use 1–32 characters and do not include / or \\."},
+            {"settings.image_profile.renamed", "Image profile renamed"},
     };
 
     extern const size_t STRINGS_EN_COUNT = sizeof(STRINGS_EN) / sizeof(STRINGS_EN[0]);
