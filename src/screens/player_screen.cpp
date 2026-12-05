@@ -505,9 +505,15 @@ namespace {
                         int *values[] = {&settings.imageBrightness, &settings.imageContrast, &settings.imageSaturation,
                                          &settings.imageGamma, &settings.imageHue};
                         *values[safeControl] = std::min(std::max(picked, 0), 100);
+                        settings.imageControlsCustomized = true;
                         const auto mpvValue = [](int v) { return std::to_string((v - 50) * 2); };
                         const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"};
-                        app.playback().applyOptions({{properties[safeControl], mpvValue(*values[safeControl])}});
+                        std::string value = mpvValue(*values[safeControl]);
+                        if (safeControl == 0) {
+                            static const int dim[] = {0, -10, -25, -40};
+                            value = std::to_string(std::min(100, std::max(-100, (*values[safeControl] - 50) * 2 + dim[sleepMode])));
+                        }
+                        app.playback().applyOptions({{properties[safeControl], value}});
                         std::string err;
                         if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
                     }
@@ -681,8 +687,21 @@ namespace {
                              {"saturation", filterSaturation[imageEnhancement]},
                              // i18n-exempt: mpv property name, not UI text
                              {"gamma", filterGamma[imageEnhancement]}});
-            static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
-            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
+            static const int sleepBrightness[] = {0, -10, -25, -40};
+            int brightness = sleepBrightness[sleepMode];
+            if (app.settings().get().imageControlsCustomized) {
+                const Settings &image = app.settings().get();
+                brightness = std::min(100, std::max(-100, (image.imageBrightness - 50) * 2 + sleepBrightness[sleepMode]));
+                pb.applyOptions({{"contrast", std::to_string((image.imageContrast - 50) * 2)},
+                                 {"saturation", std::to_string((image.imageSaturation - 50) * 2)},
+                                 {"gamma", std::to_string((image.imageGamma - 50) * 2)},
+                                 {"hue", std::to_string((image.imageHue - 50) * 2)}});
+            } else {
+                pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
+                                 {"saturation", filterSaturation[imageEnhancement]},
+                                 {"gamma", filterGamma[imageEnhancement]}});
+            }
+            pb.applyOptions({{"brightness", std::to_string(brightness)}}); // i18n-exempt: mpv property name, not UI text
             const LiveChannel &c = channel(index);
             linkToken.cancel();
             if (c.isPlaylist()) {
