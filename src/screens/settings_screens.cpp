@@ -1044,8 +1044,9 @@ namespace {
 
             SettingItem exportImageProfiles;
             exportImageProfiles.caption = tr("settings.image_profiles_backup.export");
-            exportImageProfiles.info = [] { return tr("settings.export"); };
+            exportImageProfiles.info = [] { return tr("settings.image_profiles_backup.export.short"); };
             exportImageProfiles.run = [this, &s] {
+                storeActiveImageProfile(s);
                 std::string path = imageProfilesBackupPath(true);
                 std::string error;
                 if (!fs::writeFileAtomic(path, serializeImageProfilesBackup(s), &error)) {
@@ -1060,7 +1061,7 @@ namespace {
 
             SettingItem importImageProfiles;
             importImageProfiles.caption = tr("settings.image_profiles_backup.import");
-            importImageProfiles.info = [] { return tr("settings.restore"); };
+            importImageProfiles.info = [] { return tr("settings.image_profiles_backup.import.short"); };
             importImageProfiles.run = [this, &s] {
                 const std::string path = imageProfilesBackupPath(false);
                 if (!fs::exists(path)) {
