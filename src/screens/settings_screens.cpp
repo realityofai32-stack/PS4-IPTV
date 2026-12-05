@@ -908,7 +908,7 @@ namespace {
                 imageProfile.options.push_back(s.imageProfiles[i].name);
             }
             if (imageProfile.options.empty()) {
-                imageProfile.options = {"Samsung", "Dispositivo 2", "Dispositivo 3"};
+                imageProfile.options = {"Samsung", "Dispositivo 2", "Dispositivo 3"}; // i18n-exempt: fallback labels for the saved, user-renamable image profiles
             }
             imageProfile.choice = [&s] { return std::min(std::max(s.activeImageProfile, 0), (int) s.imageProfiles.size() - 1); };
             imageProfile.setChoice = [this, &s](int i) {
