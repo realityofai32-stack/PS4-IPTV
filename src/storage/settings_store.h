@@ -62,6 +62,8 @@ struct Settings {
     int imageSaturation = 50;
     int imageGamma = 50;
     int imageHue = 50;
+    // Becomes true after the user changes an individual control; lets presets remain defaults until then.
+    bool imageControlsCustomized = false;
     // offline downloads
     bool retryDownloads = true;          // network loss: retry automatically with backoff
     bool resumeDownloadsOnStart = true;  // interrupted downloads continue when the app starts
