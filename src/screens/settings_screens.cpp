@@ -901,6 +901,28 @@ namespace {
         // ------------------------------------------------------------------ Video (defaults; the Options panel changes only the current playback)
         void buildVideo(std::vector<SettingItem> &items) {
             Settings &s = app.settings().get();
+            SettingItem imageProfile;
+            imageProfile.kind = Kind::Choice;
+            imageProfile.caption = tr("settings.image_profile");
+            for (size_t i = 0; i < s.imageProfiles.size() && i < 3; ++i) {
+                imageProfile.options.push_back(s.imageProfiles[i].name);
+            }
+            if (imageProfile.options.empty()) {
+                imageProfile.options = {"Samsung", "Dispositivo 2", "Dispositivo 3"};
+            }
+            imageProfile.choice = [&s] { return std::min(std::max(s.activeImageProfile, 0), (int) s.imageProfiles.size() - 1); };
+            imageProfile.setChoice = [this, &s](int i) {
+                storeActiveImageProfile(s);
+                s.activeImageProfile = std::min(std::max(i, 0), 2);
+                loadActiveImageProfile(s);
+                save();
+            };
+            imageProfile.describe = [&s] {
+                const ImageProfile &p = s.imageProfiles[(size_t) std::min(std::max(s.activeImageProfile, 0), 2)];
+                return tr("settings.image_profile.desc", {p.name});
+            };
+            items.push_back(imageProfile);
+
             SettingItem aspect;
             aspect.kind = Kind::Choice;
             aspect.caption = tr("settings.aspect");
