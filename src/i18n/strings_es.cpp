@@ -1174,6 +1174,10 @@ namespace i18n {
             {"info.source_local", "archivo local"},
             {"settings.image_profile", "Perfil de imagen"},
             {"settings.image_profile.desc", "Selecciona una calibración independiente para cada pantalla. Los cinco controles de imagen se guardan en el perfil activo ({0})."},
+            {"settings.image_profile_rename", "Renombrar perfil de imagen"},
+            {"settings.image_profile_rename.desc", "Cambia el nombre del perfil de pantalla seleccionado."},
+            {"settings.image_profile.rename_invalid", "Usa entre 1 y 32 caracteres y no incluyas / ni \\."},
+            {"settings.image_profile.renamed", "Perfil de imagen renombrado"},
     };
 
     extern const size_t STRINGS_ES_COUNT = sizeof(STRINGS_ES) / sizeof(STRINGS_ES[0]);
