@@ -403,8 +403,20 @@ namespace {
                              {"saturation", filterSaturation[imageEnhancement]},
                              // i18n-exempt: mpv property name, not UI text
                              {"gamma", filterGamma[imageEnhancement]}});
-            static const char *sleepBrightness[] = {"0", "-10", "-25", "-40"};
-            pb.applyOptions({{"brightness", sleepBrightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
+            static const int sleepBrightness[] = {0, -10, -25, -40};
+            int brightness = sleepBrightness[sleepMode];
+            if (s.imageControlsCustomized) {
+                brightness = std::min(100, std::max(-100, (s.imageBrightness - 50) * 2 + sleepBrightness[sleepMode]));
+                pb.applyOptions({{"contrast", std::to_string((s.imageContrast - 50) * 2)},
+                                 {"saturation", std::to_string((s.imageSaturation - 50) * 2)},
+                                 {"gamma", std::to_string((s.imageGamma - 50) * 2)},
+                                 {"hue", std::to_string((s.imageHue - 50) * 2)}});
+            } else {
+                pb.applyOptions({{"contrast", filterContrast[imageEnhancement]},
+                                 {"saturation", filterSaturation[imageEnhancement]},
+                                 {"gamma", filterGamma[imageEnhancement]}});
+            }
+            pb.applyOptions({{"brightness", std::to_string(brightness)}}); // i18n-exempt: mpv property name, not UI text
             // HLS-backed movies / episodes use the same persisted policy as Live TV.
             const char *hlsQuality = s.hlsQualityIndex == 1 ? "min" : s.hlsQualityIndex == 2 ? "2000000"
                                      : s.hlsQualityIndex == 3 ? "5000000" : "max";
@@ -1426,6 +1438,11 @@ namespace {
             SleepTimer,
             ImageEnhancement,
             SleepMode,
+            ImageBrightness,
+            ImageContrast,
+            ImageSaturation,
+            ImageGamma,
+            ImageHue,
             BackRow
         };
 
@@ -1574,6 +1591,16 @@ namespace {
                     detail = tr(sleepMode == 0 ? "player.sleep_mode_off" : sleepMode == 1 ? "player.sleep_mode_soft" :
                                 sleepMode == 2 ? "player.sleep_mode_medium" : "player.sleep_mode_deep");
                     break;
+                case Row::ImageBrightness:
+                    name = tr("player.image_brightness"); detail = std::to_string(s.imageBrightness); break;
+                case Row::ImageContrast:
+                    name = tr("player.image_contrast"); detail = std::to_string(s.imageContrast); break;
+                case Row::ImageSaturation:
+                    name = tr("player.image_saturation"); detail = std::to_string(s.imageSaturation); break;
+                case Row::ImageGamma:
+                    name = tr("player.image_gamma"); detail = std::to_string(s.imageGamma); break;
+                case Row::ImageHue:
+                    name = tr("player.image_hue"); detail = std::to_string(s.imageHue); break;
                 case Row::DisplayDefault: {
                     const display::Geometry d = s.defaultGeometry();
                     bool same = d.aspect == geometry.aspect && d.crop == geometry.crop && d.zoom == geometry.zoom;
@@ -1663,7 +1690,8 @@ namespace {
             } else if (level == MENU_VIDEO) {
                 panelTitle->setText(tr("options.video"));
                 for (Row r: {Row::Aspect, Row::Crop, Row::Zoom, Row::PositionX, Row::PositionY, Row::ResetGeometry,
-                             Row::DisplayDefault, Row::HlsQuality, Row::ImageEnhancement, Row::SleepMode}) {
+                             Row::DisplayDefault, Row::HlsQuality, Row::ImageEnhancement, Row::SleepMode,
+                             Row::ImageBrightness, Row::ImageContrast, Row::ImageSaturation, Row::ImageGamma, Row::ImageHue}) {
                     panelItems.push_back({r, 0});
                 }
             } else {
@@ -1761,6 +1789,11 @@ namespace {
                 case Row::SleepTimer:
                 case Row::ImageEnhancement:
                 case Row::SleepMode:
+                case Row::ImageBrightness:
+                case Row::ImageContrast:
+                case Row::ImageSaturation:
+                case Row::ImageGamma:
+                case Row::ImageHue:
                     return ui::OptionKind::Choice;
                 case Row::SubtitleShadow:
                 case Row::TechInfo:
@@ -1791,6 +1824,12 @@ namespace {
                     return 5;
                 case Row::SleepMode:
                     return 4;
+                case Row::ImageBrightness:
+                case Row::ImageContrast:
+                case Row::ImageSaturation:
+                case Row::ImageGamma:
+                case Row::ImageHue:
+                    return 101;
                 case Row::SubtitlePosition:
                     return 2;
                 default:
@@ -1872,6 +1911,23 @@ namespace {
                              tr("player.sleep_mode_medium"), tr("player.sleep_mode_deep")};
                     current = sleepMode;
                     break;
+                case Row::ImageBrightness:
+                case Row::ImageContrast:
+                case Row::ImageSaturation:
+                case Row::ImageGamma:
+                case Row::ImageHue: {
+                    const char *keys[] = {"player.image_brightness", "player.image_contrast", "player.image_saturation",
+                                          "player.image_gamma", "player.image_hue"};
+                    int control = row == Row::ImageBrightness ? 0 : row == Row::ImageContrast ? 1 :
+                                  row == Row::ImageSaturation ? 2 : row == Row::ImageGamma ? 3 : 4;
+                    title = tr(keys[control]);
+                    for (int value = 0; value <= 100; ++value) names.push_back(std::to_string(value));
+                    const Settings &settings = app.settings().get();
+                    const int values[] = {settings.imageBrightness, settings.imageContrast, settings.imageSaturation,
+                                          settings.imageGamma, settings.imageHue};
+                    current = values[control];
+                    break;
+                }
                 default:
                     return false;
             }
@@ -1928,8 +1984,31 @@ namespace {
                     break;
                 case Row::SleepMode: {
                     sleepMode = std::min(std::max(c, 0), 3);
-                    static const char *brightness[] = {"0", "-10", "-25", "-40"};
-                    app.playback().applyOptions({{"brightness", brightness[sleepMode]}}); // i18n-exempt: mpv property name, not UI text
+                    static const int brightness[] = {0, -10, -25, -40};
+                    int value = brightness[sleepMode];
+                    if (s.imageControlsCustomized) value = std::min(100, std::max(-100, (s.imageBrightness - 50) * 2 + value));
+                    app.playback().applyOptions({{"brightness", std::to_string(value)}}); // i18n-exempt: mpv property name, not UI text
+                    break;
+                }
+                case Row::ImageBrightness:
+                case Row::ImageContrast:
+                case Row::ImageSaturation:
+                case Row::ImageGamma:
+                case Row::ImageHue: {
+                    int control = row == Row::ImageBrightness ? 0 : row == Row::ImageContrast ? 1 :
+                                  row == Row::ImageSaturation ? 2 : row == Row::ImageGamma ? 3 : 4;
+                    int *values[] = {&s.imageBrightness, &s.imageContrast, &s.imageSaturation, &s.imageGamma, &s.imageHue};
+                    *values[control] = std::min(std::max(c, 0), 100);
+                    s.imageControlsCustomized = true;
+                    const char *properties[] = {"brightness", "contrast", "saturation", "gamma", "hue"};
+                    int value = (*values[control] - 50) * 2;
+                    if (control == 0) {
+                        static const int dim[] = {0, -10, -25, -40};
+                        value = std::min(100, std::max(-100, value + dim[sleepMode]));
+                    }
+                    app.playback().applyOptions({{properties[control], std::to_string(value)}});
+                    std::string err;
+                    if (!app.settings().save(&err)) LOG_E("settings", "save failed: %s", err.c_str());
                     break;
                 }
                 case Row::HlsQuality: {
