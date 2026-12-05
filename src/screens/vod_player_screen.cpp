@@ -1788,7 +1788,7 @@ namespace {
                 case Row::SleepTimer:
                     return 6;
                 case Row::ImageEnhancement:
-                    return 3;
+                    return 5;
                 case Row::SleepMode:
                     return 4;
                 case Row::SubtitlePosition:
