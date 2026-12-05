@@ -213,7 +213,9 @@ bool SettingsStore::deserialize(const std::string &text, std::string *error) {
     // Newer builds can store three display profiles; migrate old global controls into Samsung once.
     const bool hasSavedProfiles = root["imageProfiles"].isArray() && !root["imageProfiles"].items().empty();
     const auto &savedProfiles = root["imageProfiles"].items();
-    if (!hasSavedProfiles) {
+    // Before the active selector existed, profiles were only placeholders. Preserve any customized
+    // global controls when migrating those files instead of replacing them with neutral profile defaults.
+    if (!hasSavedProfiles || (!root.has("activeImageProfile") && s.imageControlsCustomized)) {
         s.imageProfiles[0].brightness = s.imageBrightness;
         s.imageProfiles[0].contrast = s.imageContrast;
         s.imageProfiles[0].saturation = s.imageSaturation;
