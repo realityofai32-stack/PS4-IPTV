@@ -3,6 +3,7 @@
 #ifndef PS4IPTV_STORAGE_SETTINGS_STORE_H
 #define PS4IPTV_STORAGE_SETTINGS_STORE_H
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -75,6 +76,7 @@ struct Settings {
     // Becomes true after the user changes an individual control; lets presets remain defaults until then.
     bool imageControlsCustomized = false;
     // Three independently named display calibrations; current playback controls remain backward compatible.
+    int activeImageProfile = 0; // index into imageProfiles (0..2)
     std::vector<ImageProfile> imageProfiles = {
         {"Samsung", 50, 50, 50, 50, 50},
         {"Dispositivo 2", 50, 50, 50, 50, 50},
@@ -108,6 +110,38 @@ struct Settings {
         return g;
     }
 };
+
+// Copy the currently active playback controls into its independent display profile.
+inline void storeActiveImageProfile(Settings &s) {
+    if (s.imageProfiles.size() < 3) {
+        const char *defaults[] = {"Samsung", "Dispositivo 2", "Dispositivo 3"};
+        while (s.imageProfiles.size() < 3) {
+            s.imageProfiles.push_back({defaults[s.imageProfiles.size()], 50, 50, 50, 50, 50});
+        }
+    }
+    s.activeImageProfile = std::min(std::max(s.activeImageProfile, 0), 2);
+    ImageProfile &p = s.imageProfiles[(size_t) s.activeImageProfile];
+    p.brightness = std::min(std::max(s.imageBrightness, 0), 100);
+    p.contrast = std::min(std::max(s.imageContrast, 0), 100);
+    p.saturation = std::min(std::max(s.imageSaturation, 0), 100);
+    p.gamma = std::min(std::max(s.imageGamma, 0), 100);
+    p.hue = std::min(std::max(s.imageHue, 0), 100);
+}
+
+// Load one saved display profile into the controls shared by Live TV and VOD.
+inline void loadActiveImageProfile(Settings &s) {
+    s.activeImageProfile = std::min(std::max(s.activeImageProfile, 0), 2);
+    if (s.imageProfiles.size() <= (size_t) s.activeImageProfile) {
+        return;
+    }
+    const ImageProfile &p = s.imageProfiles[(size_t) s.activeImageProfile];
+    s.imageBrightness = p.brightness;
+    s.imageContrast = p.contrast;
+    s.imageSaturation = p.saturation;
+    s.imageGamma = p.gamma;
+    s.imageHue = p.hue;
+    s.imageControlsCustomized = true;
+}
 
 class SettingsStore {
 
