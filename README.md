@@ -22,9 +22,16 @@
 > playlists, accounts or copyrighted content, and it is not affiliated with any provider. You add your own lawful
 > sources and are responsible for having permission to access, play and download their content.
 
-<p align="center">
-  <img src="docs/screenshots/1.0.0/stremio_catalog.jpg" alt="V7 Player Discover screen with a Stremio catalog" width="100%">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/1.0.0/home.jpg" alt="V7 Player Home with Continue Watching"></td>
+    <td width="50%"><img src="docs/screenshots/1.0.0/playback_options.jpg" alt="Playback options during a film"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Home</sub></td>
+    <td align="center"><sub>Playback options</sub></td>
+  </tr>
+</table>
 
 ## V7 Player 1.0.0
 
@@ -100,19 +107,25 @@ its graphics processor. Details in [CREDITS.txt](docs/screenshots/1.0.0/CREDITS.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/1.0.0/movies.jpg" alt="Movies"></td>
-    <td width="33%"><img src="docs/screenshots/1.0.0/video_enhancement.jpg" alt="Video settings (Premium)"></td>
-    <td width="33%"><img src="docs/screenshots/1.0.0/appearance.jpg" alt="Appearance settings"></td>
+    <td width="50%"><img src="docs/screenshots/1.0.0/stremio_catalog.jpg" alt="V7 Player Discover screen with a Stremio catalog"></td>
+    <td width="50%"><img src="docs/screenshots/1.0.0/movies.jpg" alt="Movies"></td>
   </tr>
   <tr>
+    <td align="center"><sub>Discover (Stremio catalog)</sub></td>
     <td align="center"><sub>Movies</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/1.0.0/video_enhancement.jpg" alt="Video settings (Premium)"></td>
+    <td width="50%"><img src="docs/screenshots/1.0.0/appearance.jpg" alt="Appearance settings"></td>
+  </tr>
+  <tr>
     <td align="center"><sub>Video settings (Premium)</sub></td>
     <td align="center"><sub>Appearance</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots taken on a PS4 with V7 Player Premium 1.0.0. Posters belong to their owners and are blurred;
-nothing else was changed. Details in [CREDITS.txt](docs/screenshots/1.0.0/CREDITS.txt).</sub>
+<sub>Screenshots taken on a PS4 with V7 Player Premium 1.0.0. Posters and the paused film's picture belong to their
+owners and are blurred; nothing else was changed. Details in [CREDITS.txt](docs/screenshots/1.0.0/CREDITS.txt).</sub>
 
 ## Installing
 

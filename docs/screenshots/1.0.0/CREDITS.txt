@@ -5,16 +5,17 @@ screenshot function, in V7 Player Premium 1.0.0. They were re-encoded from their
 metadata (scripts/marketing/import_console_screenshots.py).
 
 What was changed, and only this (scripts/marketing/redact_console_screenshots.py):
-- Posters belong to their owners, not to V7 Player. They are blurred until nothing of them can be recognised.
-  V7 Player's own interface, texts and layout are as captured.
+- Posters belong to their owners, not to V7 Player. They are blurred until nothing of them can be recognised; so is
+  the paused film's picture in playback_options.jpg. V7 Player's own interface, texts and layout are as captured.
 - source_types.jpg is a band of the Add Source screen, cropped by the developer.
 Titles of films and series are shown as the public catalogue (Cinemeta) gives them; they identify works and imply no
 affiliation with or endorsement by their owners.
 
-Not used: captures that show what the developer watched (Continue Watching, resume points, a paused film), captures
-of Live TV (commercial channels and a broadcast), a download of a commercial film, and pictures whose content could not
-be cleaned this way. No server address, account, password, viewing history or other private detail appears in the
-published pictures.
+home.jpg and playback_options.jpg are published with the developer's consent: they show the developer's own Continue
+Watching entries, playback positions and the time of day, as captured.
+Not used: captures of Live TV (commercial channels and a broadcast), a download of a commercial film, and pictures
+whose content could not be cleaned this way. No server address, account, password or other private detail appears in
+the published pictures.
 
 banner.png, lite-vs-premium.png and premium-*.png come from scripts/marketing/make_premium_graphics.py: the V7 icons
 of this repository, Inter 4.1 (SIL Open Font License, scripts/marketing/fonts/) and stills from two open films:

@@ -1,3 +1,4 @@
+# V7 Player 1.0.0: how Git stores this repository's files
 # normalize text, never touch binaries
 * text=auto
 *.ttf binary
