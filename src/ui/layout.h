@@ -23,15 +23,19 @@ namespace layout {
     constexpr float HINTS_H = 40;
     constexpr float HINTS_Y = SAFE_BOTTOM - HINTS_H;   // 986
     constexpr float CONTENT_BOTTOM = HINTS_Y - 26;     // 960: the lowest content edge above the hints
+    constexpr float HINTS_RULE_Y = HINTS_Y - 14;       // 972: the hairline above the hints (V7 design)
 
     // contextual header of sub-pages: [V7] Title   context ......... status
-    constexpr float HEADER_Y = SAFE_Y;                 // top of the 44 px title
-    constexpr float HEADER_MARK_H = 30;                // V7 symbol height next to the title
-    constexpr float HEADER_CONTEXT_GAP = 36;           // title -> context text
-    constexpr float CONTENT_TOP = 150;                 // first content row under the header
+    // V7 design: every page of the app carries the navigation (layout::home NAV_Y..HAIRLINE_Y); under its hairline a
+    // page line says where the page is: "All movies   64 movies · Provider order ........ status"
+    constexpr float HEADER_Y = 156;                    // top of the page line's 34 px title
+    constexpr float HEADER_MARK_H = 30;                // (unused by the V7 design: the navigation carries the symbol)
+    constexpr float HEADER_CONTEXT_GAP = 28;           // title -> context text
+    constexpr float CONTENT_TOP = 220;                 // first content row under the page line
+    constexpr float DETAIL_TOP = 172;                  // detail pages: no page line, the content starts under the hairline
 
     // scrolling pages (Home, catalogs): content slides under an eased fade and a solid band behind the hints
-    constexpr float BOTTOM_FADE_Y = 872;
+    constexpr float BOTTOM_FADE_Y = 944;
     constexpr float BOTTOM_SOLID_Y = 968;
 
     // ---------------------------------------------------------------- left rails (catalogs, Live TV, Settings)
@@ -46,20 +50,39 @@ namespace layout {
     constexpr float ROW_EDGE_W = 4;                    // accent edge of the focused / selected row
     constexpr float ROW_PAD = 20;                      // text inset inside a row
 
+    // ---------------------------------------------------------------- Discover
+    // the focused title's text, then whole shelves of large posters: the active shelf in full, the next one's top
+    // below it, and each shelf's 7th poster running off the right edge of the screen
+    namespace discover {
+        constexpr float TITLE_Y = 156, META_Y = 240;
+        constexpr float PANEL_Y = 290, PANEL_BLEED = 12;        // room for the focus ring left of SAFE_X
+        constexpr float PANEL_BOTTOM = HINTS_RULE_Y - 2;        // the shelves end at the hints' hairline
+        constexpr float POSTER_W = 236, POSTER_H = 354, GAP = 26;
+        constexpr float POSTER_TOP = 62;                        // shelf heading -> its posters
+        constexpr float SHELF_PITCH = POSTER_TOP + POSTER_H + 40;
+        constexpr int COLUMNS = 6, SLOTS = COLUMNS + 2, SHELVES = 3;
+    }
+
     // ---------------------------------------------------------------- Home
     namespace home {
-        constexpr float NAV_Y = SAFE_Y - 8;            // 46
-        constexpr float NAV_H = 72;                    // 46..118
+        // the V7 design's navigation (design-references/movie-details.webp): boxed tabs 42..108, a hairline at 136
+        constexpr float NAV_Y = 42;
+        constexpr float NAV_H = 66;                    // 42..108
+        constexpr float HAIRLINE_Y = 136;
         constexpr float BRAND_MARK_H = 34;
-        constexpr float TAB_H = 52;
-        constexpr float TAB_PAD = 22;
-        constexpr float TAB_GAP = 6;
-        constexpr float TABS_GAP = 56;                 // V7 symbol -> first tab
-        constexpr float ICON = 52;
-        constexpr float ICON_GAP = 12;
-        constexpr float CLOCK_W = 110;                 // reserved right of the icons ("23:59" at 28 px ~ 76 px)
-        constexpr float NAV_BAND_H = 124;              // solid band under the navigation once the page scrolled
-        constexpr float NAV_FADE_H = 84;
+        constexpr float BRAND_RULE_GAP = 18;           // V7 symbol -> short rule -> first tab
+        constexpr float TAB_H = 52;                    // NG16-FIX1: the focus pill
+        constexpr float TAB_PAD = 18;                  // NG16-FIX1: no boxes: the padding is the focus tint's
+        constexpr float TAB_PAD_EXTRA = 0;
+        constexpr float TAB_GAP = 8;
+        constexpr float NAV_ICON = 24;                 // a tab's line icon
+        constexpr float NAV_ICON_GAP = 12;
+        constexpr float ICON = 48;                     // Favorites, Downloads, Settings
+        constexpr float ICON_GAP = 14;
+        constexpr float ACTIONS_RULE_GAP = 22;         // Search -> short rule -> the icons
+        constexpr float CLOCK_W = 130;                 // reserved right of the icons ("23:59" at 26 px ~ 70 px)
+        constexpr float NAV_BAND_H = 137;              // solid band under the navigation once the page scrolled
+        constexpr float NAV_FADE_H = 48;
 
         // hero: one composition over a full-bleed poster layer
         constexpr float BACKDROP_X = 600;
@@ -69,6 +92,7 @@ namespace layout {
         constexpr float BACKDROP_FADE_TOP = 240;       // darker under the navigation
         constexpr float TEXT_X = SAFE_X;
         constexpr float TEXT_W = 1000;
+        constexpr float PLOT_W = 860;
         // hero poster fallback (v3.1, no landscape backdrop): decorative art, quality first. The v3 capture drew the
         // poster >= 1.47x its texture and it read as soft on the TV; now it is never enlarged past
         // HERO_POSTER_MAX_UPSCALE: a 512 x 768 texture fills the box height at 1.04x, a 400 x 600 one is drawn 750
@@ -81,8 +105,6 @@ namespace layout {
         constexpr int HERO_BACKDROP_SHADE = 110;
         constexpr int SHOWCASE_TINT = 240;
         constexpr float SHOWCASE_RADIUS = 12;
-        constexpr float SHOWCASE_SHADOW_Y = 10;
-        constexpr int SHOWCASE_SHADOW_ALPHA = 120;
         constexpr float HERO_POSTER_SCALE = 1.0f;          // wanted height / BACKDROP_H (v3: 1.1)
         constexpr float HERO_POSTER_MAX_UPSCALE = 1.25f;
         constexpr float HERO_POSTER_MAX_W = 560;           // square / wide images used as posters
@@ -92,38 +114,44 @@ namespace layout {
         constexpr float HERO_POSTER_BOTTOM_FADE = 0.3f;    // x its height (a short poster has no hard bottom edge)
         constexpr float HERO_WASH_LENGTH = 420;            // the colour field's fade left of the poster
         constexpr float HERO_TEXT_RIGHT = TEXT_X + TEXT_W; // 1096: the field never reaches the text column
-        // the text stack is anchored on the buttons and grows upwards (a two-line title moves the eyebrow up)
-        constexpr float BUTTONS_Y = 548;
+        // the text stack is anchored on the buttons and grows upwards (design-references/home.webp): eyebrow, title,
+        // episode line, then the time row and the progress over the buttons
+        constexpr float BUTTONS_Y = 540;               // NG16-FIX1: 16 px up for the larger Continue Watching art
+        // NG22: the hero buttons of V7 Player v0.5.0 (the user's choice over NG16's boxed ones): 76 px pills of fixed
+        // widths (a longer caption still widens one), 24 px apart (ui::Button::setHero)
         constexpr float BUTTON_H = 76;
         constexpr float RESUME_W = 360;
         constexpr float SECONDARY_W = 250;
         constexpr float BUTTON_GAP = 24;
-        constexpr float PROGRESS_W = 480;
-        constexpr float PROGRESS_TO_BUTTONS = 44;      // bar top -> buttons top
+        constexpr float PROGRESS_W = 640;
+        constexpr float PROGRESS_H = 4;
+        constexpr float PROGRESS_TO_BUTTONS = 42;      // bar top -> buttons top
+        constexpr float TIME_TO_PROGRESS = 14;         // the time row's bottom -> the bar
+        constexpr float DIVIDER_Y = 664;               // the hairline between the hero and the rails
 
-        // rails of landscape media cards (v3): 3 x 552 + 2 x 36 = 1728 = the content width. A card keeps the whole
-        // portrait poster on its left (170 x 255 = the Poster texture box, drawn 1:1: never cropped to 16:9, never
-        // upscaled) and puts title, episode, time left and progress on a neutral surface beside it. Channels: their
-        // logo contained in a neutral logo area of the same size.
+        // rails of wide media items (two on screen, 2 x 846 + 36 = 1728): the poster as a small thumbnail (134 x 198,
+        // the Poster texture drawn smaller, never enlarged), the title, one line of what to watch, the progress. No
+        // box at rest; the focused one gets the tinted surface and the accent ring. Channels: the logo contained.
         constexpr float RAILS_Y = 688;                 // first rail heading
-        constexpr float RAIL_HEADING_H = 56;           // heading line + gap to the cards
-        constexpr float CARD_W = 552;
-        constexpr float CARD_H = 255;
-        constexpr float CARD_ART_W = 170;              // 2:3 poster / logo area: 30.8 % of the card
+        constexpr float RAIL_HEADING_H = 54;           // heading line + gap to the cards
+        constexpr float CARD_W = 846;
+        constexpr float CARD_H = 198;                  // NG16-FIX1: the art 12.5 % larger (was 176)
+        constexpr float CARD_ART_W = 134;              // the thumbnail (was 120)
         constexpr float CARD_GAP = 36;
-        constexpr float CARD_PAD = 28;                 // text inset inside the card
-        constexpr float CARD_TEXT_X = CARD_ART_W + CARD_PAD;               // 198
-        constexpr float CARD_TEXT_W = CARD_W - CARD_TEXT_X - CARD_PAD;     // 326
-        constexpr float CARD_LOGO_PAD = 22;            // a channel logo's inset in its area
-        constexpr float CARD_RING_GAP = 5;             // focus ring: this far outside the card
+        constexpr float CARD_PAD = 24;                 // the focused surface around the thumbnail and text
+        constexpr float CARD_TEXT_X = CARD_ART_W + 34;                     // 168
+        constexpr float CARD_TEXT_W = CARD_W - CARD_TEXT_X - CARD_PAD;     // 654
+        constexpr float CARD_BAR_W = 232;
+        constexpr float CARD_LOGO_PAD = 14;            // a channel logo's inset in its area
+        constexpr float CARD_RING_GAP = 8;             // the focused surface reaches this far around the card
         constexpr float RAIL_GAP = 52;
-        constexpr float RAIL_PITCH = RAIL_HEADING_H + CARD_H + RAIL_GAP;   // 363
-        constexpr int CARDS_VISIBLE = 3;
+        constexpr float RAIL_PITCH = RAIL_HEADING_H + CARD_H + RAIL_GAP;   // 304
+        constexpr int CARDS_VISIBLE = 2;
         // the "more" chevron (Continue Watching / Recently Watched): on the rail's heading line, right-aligned to the
-        // rail's right edge = the TV-safe edge (v7-ux-10: it was 18 px outside it)
+        // rail's right edge = the TV-safe edge
         constexpr float RAIL_MORE_RIGHT = SAFE_RIGHT;  // 1824
         constexpr float RAIL_MORE_CENTER_Y = 22;       // below the rail's top: the middle of its heading line
-        constexpr float VIEW_BOTTOM = 958;             // a focused rail's lowest text edge
+        constexpr float VIEW_BOTTOM = 950;             // a focused card and its surface end above the hints' hairline
     }
 
     // ---------------------------------------------------------------- Movies / Series
@@ -149,59 +177,60 @@ namespace layout {
 
     // ---------------------------------------------------------------- details
     namespace detail {
-        // v7-ux-14: the detail pages draw no backdrop and no tint around the poster (both read as fog on the TV): the
-        // clean dark page and the sharp framed poster. The geometry below is kept for the layout checks.
-        constexpr float BACKDROP_X = 680;
-        constexpr float BACKDROP_FADE_LEFT = 700;      // 680..1380
-        constexpr float POSTER_SHADOW_Y = 10;          // the poster's soft shadow (as Home's showcase)
-        constexpr int POSTER_SHADOW_ALPHA = 120;
-        constexpr float BACKDROP_FADE_TOP = 200;
+        // the detail pages draw no backdrop: the navigation, the plain page, the sharp framed poster on the left and
+        // the text column beside it (design-references/movie-details.webp, series-details.webp)
         constexpr float CRUMB_MARK_H = 26;
 
-        // movie
-        constexpr float M_POSTER_X = SAFE_X;
-        constexpr float M_POSTER_Y = 160;
-        constexpr float M_POSTER_W = 320;
-        constexpr float M_POSTER_H = 480;
-        constexpr float M_TEXT_X = M_POSTER_X + M_POSTER_W + 64;   // 480
-        constexpr float M_TEXT_W = SAFE_RIGHT - M_TEXT_X;          // 1344
-        constexpr float M_PLOT_W = 1040;
-        constexpr float M_BUTTONS_MIN_Y = 540;
-        constexpr float M_BACKDROP_FADE_BOTTOM = 320;  // 400..720
+        constexpr float BUTTON_H = 64;
+        constexpr float BUTTON_GAP = 18;
+        constexpr float BUTTON_MIN_W = 150;
+        constexpr float BUTTON_MAX_W = 460;
+        constexpr float PROGRESS_H = 4;
 
-        // series: a compact top so four episode rows are on screen at once
-        constexpr float S_COVER_X = SAFE_X;
-        constexpr float S_COVER_Y = 112;
-        constexpr float S_COVER_W = 180;
-        constexpr float S_COVER_H = 270;               // 112..382
-        constexpr float S_TEXT_X = S_COVER_X + S_COVER_W + 48;     // 324
-        constexpr float S_TEXT_W = SAFE_RIGHT - S_TEXT_X;          // 1500
-        constexpr float S_PLOT_W = 1100;
-        constexpr float S_BUTTONS_Y = 318;
-        constexpr float S_BUTTON_H = 64;               // 318..382, bottom-aligned with the cover
-        constexpr float S_RESUME_W = 470;
-        constexpr float S_FAVORITE_W = 300;
-        constexpr float S_BACKDROP_H = 680;
-        constexpr float S_BACKDROP_FADE_BOTTOM = 320;  // 360..680
-        constexpr float S_SEASONS_Y = 414;
-        constexpr float S_CHIP_H = 48;
-        constexpr float S_CHIP_MIN_W = 150;
-        constexpr float S_EPISODES_Y = 486;
-        constexpr float S_ROW_H = 108;
-        constexpr float S_ROW_GAP = 12;
-        constexpr float S_EPISODES_H = 4 * S_ROW_H + 3 * S_ROW_GAP;   // 468: four rows, 486..954
-        constexpr float S_THUMB_W = 160;               // 16:9: a real landscape still, else the episode number tile
-        constexpr float S_THUMB_H = 90;
+        // movie: poster 96..436, text from 494; the technical columns under a hairline at 762
+        constexpr float M_POSTER_W = 340;
+        constexpr float M_POSTER_H = 510;
+        constexpr float M_POSTER_X = SAFE_X;                       // 96..436
+        constexpr float M_POSTER_Y = 196;                          // 196..706
+        constexpr float M_TEXT_X = M_POSTER_X + M_POSTER_W + 58;   // 494
+        constexpr float M_TEXT_W = SAFE_RIGHT - M_TEXT_X;          // 1330
+        constexpr float M_PLOT_W = 940;
+        constexpr float M_PROGRESS_W = 630;
+        constexpr float M_BUTTONS_MIN_Y = 560;
+        constexpr float M_INFO_Y = 762;                            // the hairline; columns 800..870
+
+        // series: a smaller cover, the text and actions beside it, the seasons as tabs, four episode rows
+        constexpr float S_COVER_W = 188;
+        constexpr float S_COVER_H = 282;
+        constexpr float S_COVER_X = SAFE_X;                        // 96..284
+        constexpr float S_COVER_Y = 170;                           // 170..452
+        constexpr float S_TEXT_X = S_COVER_X + S_COVER_W + 46;     // 330
+        constexpr float S_TITLE_Y = 166;
+        constexpr float S_TEXT_W = SAFE_RIGHT - S_TEXT_X;          // 1494
+        constexpr float S_PLOT_W = 1000;
+        constexpr float S_BUTTONS_Y = 392;
+        constexpr float S_BUTTON_H = 58;                           // 392..450
+        constexpr float S_TABS_RULE_Y = 480;                       // hairline above the season tabs
+        constexpr float S_SEASONS_Y = 494;
+        constexpr float S_SEASONS_W = CONTENT_W;
+        constexpr float S_CHIP_H = 50;
+        constexpr float S_CHIP_MIN_W = 100;
+        constexpr float S_EPISODES_Y = 566;                        // under the tabs' hairline (548)
+        constexpr float S_ROW_H = 90;
+        constexpr float S_ROW_GAP = 6;
+        constexpr float S_EPISODES_H = 4 * S_ROW_H + 3 * S_ROW_GAP;   // 378: four rows, 566..944
+        constexpr float S_THUMB_W = 128;               // 16:9: a real landscape still, else the episode number tile
+        constexpr float S_THUMB_H = 72;
     }
 
     // ---------------------------------------------------------------- Live TV
     namespace live {
         constexpr float LIST_Y = CONTENT_TOP;
-        constexpr float LIST_H = 808;                  // 150..958
+        constexpr float LIST_H = 9 * 80 - 2;           // nine rows: 220..938
         constexpr float CH_X = MAIN_X;                 // 462
         constexpr float CH_W = 880;                    // 462..1342
         constexpr float CH_ROW_H = 78;
-        constexpr float CH_ROW_GAP = 2;                // ten rows
+        constexpr float CH_ROW_GAP = 2;                // nine rows
         constexpr float NUM_W = 56;
         constexpr float LOGO_X = 72;
         constexpr float LOGO_W = 96;
@@ -217,10 +246,10 @@ namespace layout {
 
     // ---------------------------------------------------------------- Search
     namespace search {
-        constexpr float FIELD_Y = 140;
-        constexpr float FIELD_H = 80;                  // full content width: 96..1824
+        constexpr float FIELD_Y = 164;
+        constexpr float FIELD_H = 76;                  // full content width: 96..1824, under the navigation
         constexpr float KEYS_X = SAFE_X;
-        constexpr float KEYS_Y = 252;
+        constexpr float KEYS_Y = 268;
         constexpr float KEY_UNIT = 44;
         constexpr float KEY_GAP = 8;
         constexpr float KEY_H = 60;
@@ -230,11 +259,11 @@ namespace layout {
         constexpr float RESULTS_W = SAFE_RIGHT - RESULTS_X;   // 1064
         constexpr float CHIPS_Y = KEYS_Y;
         constexpr float CHIP_H = 48;
-        constexpr float SUMMARY_Y = 318;
-        constexpr float LIST_Y = 360;
+        constexpr float SUMMARY_Y = 332;
+        constexpr float LIST_Y = 374;
         constexpr float ROW_H = 92;
         constexpr float ROW_GAP = 4;
-        constexpr float LIST_H = 6 * ROW_H + 5 * ROW_GAP;   // 572: six rows, 360..932
+        constexpr float LIST_H = 6 * ROW_H + 5 * ROW_GAP;   // 572: six rows, 374..946
     }
 
     // ---------------------------------------------------------------- Settings
@@ -242,21 +271,21 @@ namespace layout {
         constexpr float CAT_ROW_H = 60;
         constexpr float SECTION_Y = CONTENT_TOP;       // category name above the settings
         constexpr float LIST_X = MAIN_X;               // 462
-        constexpr float LIST_Y = 214;
+        constexpr float LIST_Y = 272;                  // under the category's name (220)
         constexpr float LIST_W = 840;                  // 462..1302
         constexpr float LIST_H = CONTENT_BOTTOM - LIST_Y - 2;   // 744
         constexpr float ROW_H = 72;
         constexpr float DIVIDER_X = 1334;              // light vertical rule before the description
         constexpr float PANEL_X = 1366;
         constexpr float PANEL_W = SAFE_RIGHT - PANEL_X;   // 458
-        constexpr int PALETTE_COLUMNS = 3;             // accent presets as a 3 x 3 grid
+        constexpr int PALETTE_COLUMNS = 2;             // accent presets as a 2 x 5 grid (whole names)
     }
 
     // ---------------------------------------------------------------- Downloads
     namespace downloads {
-        constexpr float TABS_Y = 140;
+        constexpr float TABS_Y = 212;                  // under the page line
         constexpr float TAB_H = 48;
-        constexpr float LIST_Y = 214;
+        constexpr float LIST_Y = 280;
         constexpr float LIST_H = CONTENT_BOTTOM - LIST_Y - 2;   // 744
     }
 
@@ -264,11 +293,38 @@ namespace layout {
     namespace player {
         constexpr float TOP_FADE_H = 300;              // eased: no band edge over bright video
         constexpr float TITLE_Y = 60;
+        constexpr float CLOCK_FADE_H = 220;            // NG26: the clock's top fade (VOD player)
         constexpr float SUBTITLE_Y = 120;
         constexpr float BOTTOM_Y = 700;                // eased fade 700..1080
         constexpr float BAR_Y = 894;
         constexpr float BAR_H = 6;
         constexpr float TIME_Y = 918;
+        // the V7 HUD (design-references/playback.webp): everything at the bottom over one shade - the times over a
+        // thin bar, then the title (left), the transport (centre) and the track buttons (right), then the hints
+        constexpr float H_SHADE_Y = 620;               // eased fade 620..1080
+        constexpr float H_TIME_Y = 794;
+        constexpr float H_BAR_Y = 842;
+        constexpr float H_BAR_H = 4;
+        constexpr float H_KNOB_R = 8;
+        constexpr float H_TITLE_Y = 872;
+        constexpr float H_META_Y = 934;
+        constexpr float H_CONTROLS_CY = 916;           // the transport's centre line
+        constexpr float H_PLAY_D = 76;
+        constexpr float H_SKIP_D = 64;
+        constexpr float H_SKIP_OFFSET = 106;           // centre of the play button to the centre of a skip button
+        constexpr float H_TRACK_W = 96;
+        constexpr float H_TRACK_H = 62;
+        constexpr float H_TRACK_Y = 878;
+        constexpr float H_TRACK_PITCH = 138;
+        constexpr float H_TRACK_LABEL_Y = 946;
+        // the track menus: a glass popover over the right end of the HUD, its bottom above the times
+        constexpr float POP_W = 620;                   // NG16-FIX1: wide enough for every label (EN / TR) in full
+        constexpr float POP_X = SAFE_RIGHT - POP_W;    // 1204 .. 1824
+        constexpr float POP_BOTTOM = 786;
+        constexpr float POP_TITLE_H = 76;
+        constexpr float POP_ROW_H = 48;
+        constexpr float POP_PAD = 14;
+        constexpr int POP_ROWS = 9;
         constexpr float OPTIONS_W = 680;               // Playback Options panel (right edge of the screen)
         constexpr float OPTIONS_X = SCREEN_W - OPTIONS_W;      // 1240
         constexpr float OPTIONS_PAD = 48;

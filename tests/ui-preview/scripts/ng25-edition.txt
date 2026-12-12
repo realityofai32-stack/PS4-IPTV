@@ -1,0 +1,26 @@
+wait 6
+press up 2
+press right 10
+press x 1
+wait 2
+press down 2
+press right 1
+wait 1
+shot video
+press o 1
+press down 1
+press right 1
+wait 1
+shot audio
+press down 6
+wait 1
+shot audio-2
+press o 1
+press down 5
+press right 1
+wait 1
+shot about-row
+press x 1
+wait 1
+shot about
+quit

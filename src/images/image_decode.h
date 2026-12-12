@@ -1,9 +1,12 @@
 // Image format sniffing, decoding and downscaling (host-testable).
 //
-// Decoding uses stb_image v2.23, the decoder libcross2d already compiles in (gl_texture.cpp) - no new
-// library. Supported: PNG (incl. palette/tRNS), JPEG (baseline/progressive), GIF (first frame), BMP.
-// Dimensions are checked with stbi_info before the full decode, so a huge image is rejected without
-// allocating for it. stb_image keeps its failure reason in a global, so decodes are serialized.
+// Decoding uses stb_image, the decoder libcross2d compiles in (gl_texture.cpp; 1.0.0: v2.34 from third_party/stb
+// in place of libcross2d's v2.23, README.V7.txt there): PNG (incl.
+// palette/tRNS), JPEG (baseline/progressive), GIF (first frame), BMP; and since NG28 libwebp 1.6.0's decoder
+// (third_party/libwebp) for still WebP (lossy, lossless, alpha; an animated WebP is refused as such).
+// Dimensions are checked from the header before the full decode, so a huge image is rejected without
+// allocating for it. stb_image keeps its failure reason in a global, so its decodes are serialized; WebP
+// decodes are not (libwebp has no global state).
 
 #ifndef PS4IPTV_IMAGES_IMAGE_DECODE_H
 #define PS4IPTV_IMAGES_IMAGE_DECODE_H
@@ -20,7 +23,7 @@ namespace images {
         Jpeg,
         Gif,
         Bmp,
-        Webp      // recognised, not decodable with this stack
+        Webp      // NG28: still images decoded (libwebp); animated ones refused
     };
 
     Format sniff(const std::string &bytes);
@@ -71,6 +74,15 @@ namespace images {
     // alpha-weighted mean colour, sampled on a grid of at most 64 x 64 points (cheap at any size); black when the
     // image is empty or fully transparent
     Average averageColor(const Image &img);
+
+    // the colours along the image's four edges: PARTS pieces per side, each the alpha-weighted mean of a strip 8 % of
+    // the image deep (left / right from the top, top / bottom from the left). Black when empty.
+    struct EdgeColors {
+        static constexpr int PARTS = 12;
+        Average top[PARTS], bottom[PARTS], left[PARTS], right[PARTS];
+    };
+
+    EdgeColors edgeColors(const Image &img);
 }
 
 #endif // PS4IPTV_IMAGES_IMAGE_DECODE_H

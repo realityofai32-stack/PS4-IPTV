@@ -1,0 +1,37 @@
+# NG27: an add-on movie downloaded from its torrent (local seeder): Download -> P2P notice -> Downloads screen
+wait 7
+press up 1
+press right 2
+press x 1
+wait 6
+press right 1
+wait 1
+press x 1
+wait 4
+shot details
+press right 2
+wait 0.5
+shot details-download
+press x 1
+wait 1
+shot consent
+press right 1
+press x 1
+wait 2
+shot queued
+open downloads
+wait 4
+shot downloading
+wait 40
+shot downloading-2
+wait 45
+press r1 1
+wait 1
+shot downloaded
+press x 1
+wait 1
+shot downloaded-menu
+press x 1
+wait 8
+shot offline-play
+quit

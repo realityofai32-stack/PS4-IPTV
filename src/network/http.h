@@ -7,6 +7,7 @@
 #define PS4IPTV_NETWORK_HTTP_H
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -44,6 +45,10 @@ namespace http {
         // redirected (Error::Redirect): the caller posts to the address a GET already resolved.
         bool post = false;
         std::string body;
+        // NG25: a byte range of the answer ("0-524287"): an HTTP Range request (CURLOPT_RANGE). Not a header line, so a
+        // request for part of a file follows redirects to another host as a whole-file request does (a provider's
+        // film address usually redirects to its streaming server). Response::rangeTotal tells the file's size.
+        std::string range;
     };
 
     enum class Error {
@@ -73,6 +78,7 @@ namespace http {
         bool downgradeRefused = false;   // Error::Redirect because https would have become http
         int attempts = 0;
         size_t streamed = 0;             // bytes handed to Request::sink
+        int64_t rangeTotal = 0;          // the file's size from Content-Range (a Range request; 0 = not given)
         std::string finalUrl;            // the address answered after the redirects that were followed
 
         bool ok() const { return error == Error::None && status >= 200 && status < 300; }

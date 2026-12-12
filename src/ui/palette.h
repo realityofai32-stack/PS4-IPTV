@@ -20,40 +20,47 @@ namespace palette {
     constexpr Rgba rgb(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) { return {r, g, b, a}; }
 
     // ---------------------------------------------------------------- surfaces (darkest to lightest)
-    // Professional black: every step is a neutral charcoal with at most a faint cool cast (blue - red <= 13).
-    // Surfaces start at ~19 so they stay distinct from the page on TVs fed limited-range RGB (0-16 crush to black).
-    constexpr Rgba BACKGROUND = rgb(5, 6, 8);                // app background (top of the gradient), #050608
-    constexpr Rgba BACKGROUND_SECONDARY = rgb(8, 9, 12);     // bottom of the background gradient, bands
-    constexpr Rgba SURFACE = rgb(19, 21, 25);                // panels, list rows
-    constexpr Rgba CARD = rgb(22, 25, 30);                   // tiles, cards
-    constexpr Rgba SURFACE_ELEVATED = rgb(29, 33, 39);       // buttons, chips, keys, elevated panels
-    constexpr Rgba CARD_HOVER = rgb(45, 49, 57);             // focused card / field (with the accent border)
-    constexpr Rgba LOGO_TILE = rgb(47, 51, 58);              // behind channel logos (dark logos stay readable)
-    constexpr Rgba DIVIDER = rgb(38, 43, 51);
-    constexpr Rgba DIVIDER_SOFT = rgb(20, 22, 27);           // 1 px separators between list rows on the background
-    constexpr Rgba PANEL = rgb(8, 9, 12, 246);               // side panels (Options, keyboard)
+    // V7 design (docs: design-references, approved 2026-12): one flat charcoal page (#0E0F12), quiet boxed controls a
+    // few levels above it, hairlines between the bands. Every base step is neutral (a faint warm / cool cast at most).
+    // NG22: the same steps on a near-black, obsidian page (#07080A): every base level a few steps darker, the
+    // focused and raised ones least (they keep their contrast to what is around them); accents and text unchanged.
+    constexpr Rgba BACKGROUND = rgb(7, 8, 10);               // the page, #07080A (NG22: obsidian; NG16-FIX1 #0E0F12)
+    constexpr Rgba BACKGROUND_SECONDARY = rgb(4, 5, 7);       // bands, the bottom of long pages
+    constexpr Rgba SURFACE = rgb(16, 17, 20);                // panels, boxed tabs at rest
+    constexpr Rgba CARD = rgb(19, 20, 23);                   // tiles, cards
+    constexpr Rgba SURFACE_ELEVATED = rgb(25, 26, 30);       // secondary buttons, chips, keys
+    constexpr Rgba CARD_HOVER = rgb(43, 44, 50);             // focused card / field (with the accent ring)
+    constexpr Rgba LOGO_TILE = rgb(50, 52, 58);              // behind channel logos (dark logos stay readable)
+    constexpr Rgba DIVIDER = rgb(33, 34, 37);                // hairlines: under the navigation, above the hints
+    constexpr Rgba DIVIDER_SOFT = rgb(22, 23, 26);           // 1 px separators between list rows on the background
+    constexpr Rgba CONTROL_EDGE = rgb(31, 32, 37);           // the 1 px edge of a boxed control at rest
+    constexpr Rgba PANEL = rgb(11, 12, 15, 246);             // side panels (Options, keyboard)
+    constexpr Rgba GLASS = rgb(14, 16, 19, 238);             // popovers over video and pages: light glass, no blur
     // the raised neutral surface of a focused row / cell, before its faint accent tint (see Accent::focus)
-    constexpr Rgba FOCUS_NEUTRAL = rgb(34, 38, 45);
+    constexpr Rgba FOCUS_NEUTRAL = rgb(34, 34, 38);
+    // the primary action: a warm off-white button with dark text (focused: the accent ring around it)
+    constexpr Rgba LIGHT = rgb(230, 225, 222);
+    constexpr Rgba LIGHT_FOCUS = rgb(242, 238, 235);
 
     // ---------------------------------------------------------------- text
     constexpr Rgba TEXT_STRONG = rgb(255, 255, 255);         // focused text, text on dark accents
-    constexpr Rgba TEXT_PRIMARY = rgb(245, 247, 250);
-    constexpr Rgba TEXT_SECONDARY = rgb(165, 173, 185);
-    constexpr Rgba TEXT_MUTED = rgb(122, 131, 144);
-    constexpr Rgba TEXT_ON_LIGHT = rgb(6, 7, 9);             // text on bright accents (cyan, green, white...)
+    constexpr Rgba TEXT_PRIMARY = rgb(239, 238, 235);
+    constexpr Rgba TEXT_SECONDARY = rgb(182, 186, 190);
+    constexpr Rgba TEXT_MUTED = rgb(134, 138, 145);
+    constexpr Rgba TEXT_ON_LIGHT = rgb(18, 18, 21);          // text on the light button and bright accents
 
     // ---------------------------------------------------------------- accent presets
-    // One accent colours the small things: focus edges and rings, the primary button, selected tabs / chips,
-    // progress, toggles, markers. Backgrounds, large surfaces, posters, video, text bodies and error states never
-    // take it. The two derived surfaces stay neutral: focus = FOCUS_NEUTRAL + 4.5 % accent, muted = (38, 42, 49)
-    // + 10 % accent (tests/host/test_theme.cpp keeps them within a few levels of the neutral base).
+    // One accent colours the small things: focus rings and edges, selected tabs' underlines and icons, progress,
+    // toggles, markers, eyebrows. Backgrounds, large surfaces, posters, video, text bodies and error states never take
+    // it. The two derived surfaces stay neutral: focus ~ FOCUS_NEUTRAL + 4.5 % accent, muted ~ (36, 35, 39) + 6 %
+    // accent (tests/host/test_theme.cpp keeps them within a few levels of the neutral base).
     struct Accent {
         const char *key;        // settings.json value
         const char *nameKey;    // localization key of its name
-        Rgba accent;            // edges, rings, fills of small controls, progress
-        Rgba text;              // the accent as text (links, eyebrows, brand)
-        Rgba muted;             // selected tab / chip at rest: neutral, faintly tinted
-        Rgba focus;             // focused list row / cell: raised neutral, faintly tinted (the accent edge marks it)
+        Rgba accent;            // rings, edges, fills of small controls, progress
+        Rgba text;              // the accent as text (eyebrows, links, brand)
+        Rgba muted;             // selected tab / chip, focused secondary button: neutral, faintly tinted
+        Rgba focus;             // focused list row / cell: raised neutral, faintly tinted (the accent ring marks it)
         Rgba onAccent;          // captions on an accent fill (large semibold text only)
         Rgba glow;              // brand artwork only (the V7 monogram's top, the loading screen's light): the
                                 // brightest tone of the accent, never used for text or controls
@@ -63,18 +70,22 @@ namespace palette {
     constexpr Rgba D = TEXT_ON_LIGHT;
 
     constexpr Accent ACCENTS[] = {
-            {"blue", "appearance.accent.blue", rgb(40, 132, 255), rgb(124, 182, 255), rgb(38, 51, 70), rgb(34, 42, 54), W, rgb(64, 222, 255)},
-            {"cyan", "appearance.accent.cyan", rgb(0, 190, 228), rgb(104, 218, 242), rgb(34, 57, 67), rgb(32, 45, 53), D, rgb(150, 246, 255)},
-            {"teal", "appearance.accent.teal", rgb(18, 186, 156), rgb(96, 222, 196), rgb(36, 56, 60), rgb(33, 45, 50), D, rgb(140, 250, 232)},
-            {"green", "appearance.accent.green", rgb(58, 196, 108), rgb(126, 226, 156), rgb(40, 57, 55), rgb(35, 45, 48), D, rgb(150, 255, 150)},
-            {"purple", "appearance.accent.purple", rgb(154, 110, 255), rgb(194, 168, 255), rgb(50, 49, 70), rgb(39, 41, 54), W, rgb(228, 170, 255)},
-            {"magenta", "appearance.accent.magenta", rgb(232, 70, 166), rgb(255, 148, 208), rgb(57, 45, 61), rgb(43, 39, 50), W, rgb(255, 158, 232)},
-            {"red", "appearance.accent.red", rgb(238, 74, 74), rgb(255, 140, 138), rgb(58, 45, 52), rgb(43, 40, 46), W, rgb(255, 140, 146)},
-            {"orange", "appearance.accent.orange", rgb(255, 138, 36), rgb(255, 180, 108), rgb(60, 52, 48), rgb(44, 42, 45), D, rgb(255, 218, 110)},
-            {"white", "appearance.accent.white", rgb(226, 231, 240), rgb(236, 240, 247), rgb(57, 61, 68), rgb(43, 47, 54), D, rgb(255, 255, 255)}};
+            // NG16-FIX1: V7 White, the default: silver rings and bars, white focus, on the same dark page
+            {"white", "appearance.accent.white", rgb(226, 229, 234), rgb(208, 214, 224), rgb(47, 47, 51), rgb(43, 43, 47), D, rgb(255, 255, 255)},
+            {"coral", "appearance.accent.coral", rgb(233, 137, 133), rgb(241, 140, 132), rgb(44, 35, 38), rgb(40, 32, 35), D, rgb(255, 178, 168)},
+            {"blue", "appearance.accent.blue", rgb(84, 152, 255), rgb(132, 186, 255), rgb(39, 42, 52), rgb(36, 39, 48), D, rgb(64, 222, 255)},
+            {"cyan", "appearance.accent.cyan", rgb(0, 190, 228), rgb(104, 218, 242), rgb(34, 44, 50), rgb(32, 41, 47), D, rgb(150, 246, 255)},
+            {"teal", "appearance.accent.teal", rgb(18, 186, 156), rgb(96, 222, 196), rgb(35, 44, 46), rgb(33, 41, 43), D, rgb(140, 250, 232)},
+            {"green", "appearance.accent.green", rgb(58, 196, 108), rgb(126, 226, 156), rgb(37, 45, 43), rgb(35, 41, 41), D, rgb(150, 255, 150)},
+            {"purple", "appearance.accent.purple", rgb(160, 120, 255), rgb(196, 172, 255), rgb(43, 40, 52), rgb(40, 38, 48), D, rgb(228, 170, 255)},
+            {"magenta", "appearance.accent.magenta", rgb(232, 90, 170), rgb(255, 150, 210), rgb(48, 38, 47), rgb(43, 37, 44), D, rgb(255, 158, 232)},
+            {"red", "appearance.accent.red", rgb(240, 84, 84), rgb(255, 140, 138), rgb(48, 38, 42), rgb(43, 36, 40), D, rgb(255, 140, 146)},
+            {"orange", "appearance.accent.orange", rgb(255, 146, 52), rgb(255, 184, 112), rgb(49, 42, 40), rgb(44, 39, 39), D, rgb(255, 218, 110)}};
 
     constexpr int ACCENT_COUNT = (int) (sizeof(ACCENTS) / sizeof(ACCENTS[0]));
-    constexpr int DEFAULT_ACCENT = 0;   // V7 Blue
+    constexpr int DEFAULT_ACCENT = 0;            // V7 White (NG16-FIX1)
+    constexpr int CORAL_ACCENT = 1;              // V7 Coral: NG16's default (settings migration, uiDesign 1)
+    constexpr int PREVIOUS_DEFAULT_ACCENT = 2;   // V7 Blue: the default before the V7 design (settings migration)
 
     // index of a settings key, -1 when unknown
     inline int accentIndex(const char *key) {
@@ -94,11 +105,15 @@ namespace palette {
     constexpr Rgba DANGER_SURFACE = rgb(104, 30, 40);        // error toast
 
     // ---------------------------------------------------------------- overlays
-    constexpr Rgba OVERLAY = rgb(4, 5, 7, 215);              // playback HUD bars over video (neutral black)
-    constexpr Rgba OVERLAY_PANEL = rgb(9, 10, 13, 230);      // playback panels / badges over video
+    constexpr Rgba OVERLAY = rgb(4, 5, 7, 228);             // playback HUD bars over video (neutral black)
+    constexpr Rgba OVERLAY_PANEL = rgb(8, 9, 11, 236);     // playback panels / badges over video
     constexpr Rgba SCRIM = rgb(0, 0, 0, 190);                // behind modal dialogs
     constexpr Rgba VIDEO_BACKGROUND = rgb(0, 0, 0);
-    constexpr Rgba PROGRESS_TRACK = rgb(255, 255, 255, 46);
+    // NG16-FIX1: the subtitle preview's still "video" (Settings > Subtitles): a dusk sky over a dark ground
+    constexpr Rgba PREVIEW_SCENE = rgb(36, 48, 62);
+    constexpr Rgba PREVIEW_SKY = rgb(104, 128, 148);
+    constexpr Rgba PREVIEW_GROUND = rgb(14, 18, 24);
+    constexpr Rgba PROGRESS_TRACK = rgb(255, 255, 255, 52);
     constexpr Rgba PROGRESS_TRACK_ON_IMAGE = rgb(0, 0, 0, 170);
     constexpr Rgba SCROLL_TRACK = rgb(255, 255, 255, 10);
     constexpr Rgba SCROLL_THUMB = rgb(255, 255, 255, 120);
@@ -108,7 +123,7 @@ namespace palette {
     // backdrop artwork is drawn under these: it stays a dark, quiet presence behind the text (neutral: the
     // artwork's own colours are kept, only darker)
     constexpr Rgba BACKDROP_TINT = rgb(150, 150, 152);      // texture modulation: dims the image itself
-    constexpr Rgba BACKDROP_SHADE = rgb(5, 6, 8, 150);       // uniform shade over the whole image
+    constexpr Rgba BACKDROP_SHADE = rgb(7, 8, 10, 160);       // uniform shade over the whole image
     // texture modulation of artwork that is not focused (posters, cards): the focused one is drawn at 100 %
     constexpr Rgba ARTWORK_DIM = rgb(206, 209, 216);
 

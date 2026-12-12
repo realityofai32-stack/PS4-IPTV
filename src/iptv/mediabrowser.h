@@ -98,6 +98,24 @@ namespace mediabrowser {
 
     std::string streamUrl(const std::string &base, const std::string &token, const std::string &itemId);
 
+    // A subtitle file the server keeps next to the item's video (MediaStreams entry with IsExternal = true). The file
+    // is fetched through the server's subtitle route, as stored (no burn-in, no transcoding of the video):
+    //   GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{srt|ass|vtt}?api_key=...
+    // (the mediaSourceId segment is required: without it Jellyfin answers 404). Text formats only; image formats
+    // (PGS / SUP, VobSub) are left out.
+    struct ExternalSubtitle {
+        std::string url;          // carries the access token: never logged or shown
+        std::string language;     // as the server reports it ("tur", "eng"; "" when unknown)
+        std::string title;        // the server's display title ("Turkish - SUBRIP - External")
+        std::string format;       // "srt", "ass" or "vtt"
+        bool forced = false;
+        bool hearingImpaired = false;
+    };
+
+    // the external text subtitles of an item's first media source, from its details (GET /Users/{user}/Items/{id})
+    bool parseExternalSubtitles(const std::string &body, const std::string &base, const std::string &token,
+                                std::vector<ExternalSubtitle> &out);
+
     std::string imageUrl(const std::string &base, const std::string &itemId, const char *kind, const std::string &tag,
                          int maxHeight);
 

@@ -1,0 +1,16 @@
+# an add-on film whose stream is the copied start of a real, public HLS test stream
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 9
+shot public-playing
+wait 38
+shot public
+quit

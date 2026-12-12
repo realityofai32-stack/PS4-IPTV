@@ -24,6 +24,7 @@
 #include <cmath>
 
 #include "common.h"
+#include "../player/hwdec/broker.h"
 #include "../app/live_nav.h"
 #include "../core/format.h"
 #include "../iptv/epg.h"
@@ -100,6 +101,7 @@ namespace {
     }
     // i18n-exempt-end
 
+#ifdef PS4IPTV_ENGINEERING   // NG26: the recovery state is in the engineering detail only
     const char *statusKey(stability::Status s) {
         switch (s) {
             case stability::Status::Opening:
@@ -121,6 +123,7 @@ namespace {
         return p == StabilityPreset::Fast ? "stability.fast" : p == StabilityPreset::MaxStability ? "stability.max"
                                                                                                   : "stability.balanced";
     }
+#endif
 
     class LivePlayerScreen : public Screen {
     public:
@@ -130,35 +133,38 @@ namespace {
                   nav(a.session().live, a.library().favorites(ContentType::Live), list, group, list[(size_t) start]),
                   groupRows(this), channelRows(this) {
             setFillColor(theme::videoBackground());
-            app.setPlaybackActive(true);   // downloads pause while a stream is decoded
+            app.setPlaybackActive(true, true);   // live video uses a smaller processing queue
+            // the decoder the setting asks for (an A/B switch of an earlier playback does not carry over)
+            app.playback().setHardwareDecoding(hwdec::Broker::get().usable());
             app.session().livePlayers++;   // a refreshed playlist waits: `list` holds indices into the catalog
             video = new VideoTexture(app.playback().backend(), {theme::SCREEN_W, theme::SCREEN_H});
+            video->setShowGate([this]() { return app.playback().pictureReady(); });   // NG20: colour plan
             add(video);
 
-            // top overlay
+            // the V7 HUD (design-references/playback.webp): no top band, everything at the bottom over one shade -
+            // the state line, then the channel and what is on (left) with the clock (right), then the hints
             namespace P = layout::player;
-            top = ui::box(this, FloatRect(0, 0, theme::SCREEN_W, P::TOP_FADE_H), theme::none(), 0);
-            screens::hudShade(top, P::TOP_FADE_H, 100, true);
-            title = ui::label(top, "", theme::TITLE, theme::SAFE_X, P::TITLE_Y, ui::Weight::SemiBold);
+            top = ui::box(this, FloatRect(0, 0, theme::SCREEN_W, 1), theme::none(), 0);
+            const float oy = P::H_SHADE_Y;
+            const float bh = theme::SCREEN_H - oy;
+            bottom = ui::box(this, FloatRect(0, oy, theme::SCREEN_W, bh), theme::none(), 0);
+            screens::hudShade(bottom, bh, 170, false);
+            status = ui::label(bottom, "", theme::LABEL, theme::SAFE_X, P::H_TIME_Y - oy, ui::Weight::SemiBold);
+            status->setMaxWidth(1700);
+            ui::box(bottom, FloatRect(theme::SAFE_X, P::H_BAR_Y - oy, theme::CONTENT_W, 1), theme::divider(), 0);
+            title = ui::label(bottom, "", theme::HEADING + 6, theme::SAFE_X, P::H_TITLE_Y - oy, ui::Weight::SemiBold,
+                              theme::textStrong());
             title->setMaxWidth(1300);
-            subtitle = ui::label(top, "", theme::LABEL, theme::SAFE_X, P::SUBTITLE_Y + 4, ui::Weight::Regular,
+            subtitle = ui::label(bottom, "", theme::LABEL, theme::SAFE_X, P::H_META_Y - oy, ui::Weight::Regular,
                                  theme::textSecondary());
             subtitle->setMaxWidth(1300);
-            clock = ui::label(top, "", theme::HEADING, 0, P::TITLE_Y + 4, ui::Weight::SemiBold);
-            clock->setAlign(ui::Align::Right, theme::SCREEN_W - theme::SAFE_X);
-            fav = ui::label(top, "", theme::BODY, 0, P::SUBTITLE_Y, ui::Weight::SemiBold, theme::warning());
-            fav->setAlign(ui::Align::Right, theme::SCREEN_W - theme::SAFE_X);
-
-            // bottom overlay: status line and hints on a shade that fades up into the picture
-            const float bh = 300;
-            bottom = ui::box(this, FloatRect(0, theme::SCREEN_H - bh, theme::SCREEN_W, bh), theme::none(), 0);
-            screens::hudShade(bottom, bh, 150, false);
-            status = ui::label(bottom, "", theme::BODY, theme::SAFE_X, layout::HINTS_Y - (theme::SCREEN_H - bh) - 60,
-                               ui::Weight::SemiBold);
-            status->setMaxWidth(1700);
+            clock = ui::label(bottom, "", theme::HEADING, 0, P::H_TITLE_Y - oy + 4, ui::Weight::SemiBold);
+            clock->setAlign(ui::Align::Right, layout::SAFE_RIGHT);
+            fav = ui::label(bottom, "", theme::LABEL, 0, P::H_META_Y - oy, ui::Weight::SemiBold, theme::warning());
+            fav->setAlign(ui::Align::Right, layout::SAFE_RIGHT);
             hints = new ui::HintBar();
             hints->setOwner(this);   // its actions are this screen's keyboard shortcuts (also while the HUD is hidden)
-            hints->setPosition(theme::SAFE_X, layout::HINTS_Y - (theme::SCREEN_H - bh));
+            hints->setPosition(theme::SAFE_X, layout::HINTS_Y - oy);
             bottom->add(hints);
             hints->setHints({{A::Confirm, tr("live.controls")}, {A::ChannelList, tr("live.channels")},
                              {A::Guide, tr("live.guide")}, {A::Tabs, tr("live.channel")},
@@ -196,12 +202,7 @@ namespace {
             pill->setVisibility(Visibility::Hidden);
 
             // technical info
-            info = ui::box(this, FloatRect(theme::SCREEN_W - theme::SAFE_X - 660, 220, 660, 560),
-                           theme::overlayPanel(), theme::RADIUS);
-            ui::label(info, tr("info.title"), theme::HEADING, 36, 30, ui::Weight::SemiBold);
-            infoText = ui::label(info, "", theme::LABEL, 36, 96, ui::Weight::Regular, theme::textSecondary());
-            infoText->setMaxWidth(600);
-            infoText->setMaxLines(15);
+            info = infoPanel.build(this, theme::SCREEN_W - theme::SAFE_X, 180, true);   // NG26: screens::InfoPanel
             infoWanted = app.settings().get().showTechnicalInfo;
             info->setVisibility(infoWanted ? Visibility::Visible : Visibility::Hidden);
 
@@ -590,19 +591,28 @@ namespace {
                 guideSpinner->tick(now);
             }
             if (info->isVisible()) {
+                infoPanel.set(screens::playbackSummary(si, app.playback().audioPlan()));
+#ifdef PS4IPTV_ENGINEERING
                 std::string reason = recovery.reasonText();
                 std::vector<std::pair<const char *, std::string>> lines = {
                         {"info.type", si.format},
                         {"info.resolution", si.width > 0 ? std::to_string(si.width) + " x " + std::to_string(si.height) : "-"},
                         {"info.frame_rate", si.fps > 0 ? diag::format("%.2f fps", si.fps) : "-"},
-                        {"info.video_codec", si.videoCodec.empty() ? "-" : si.videoCodec},
-                        {"info.pixel_format", si.pixelFormat.empty() ? "-" : si.pixelFormat},
+                        {"info.video_codec", si.videoCodec.empty() ? "-" : si.videoCodec + (si.pixelFormat.empty() ? "" : "  \xC2\xB7  " + si.pixelFormat)
+                                             + (si.convertedForRenderer ? "  \xC2\xB7  " + tr("info.converted_8bit") : "")
+                                             + (si.deinterlace == 0 ? "" : "  \xC2\xB7  " + tr(si.deinterlace == StreamInfo::DEINTERLACE_FIELDS ? "info.deinterlaced_fields" : "info.deinterlaced_frames"))},
+                        {"info.colour", screens::colourInfo(si)},   // NG20
+                        {"info.decoder", screens::decoderInfo(si)},
+                        {"info.enhance", screens::processingInfo()},
+                        {"info.smooth", screens::smoothingInfo(si)},
+                        {"info.smooth_load", screens::smoothingLoad()},
+                        {"info.bitrate", screens::bitrateText(si.videoBitrate)},
                         {"info.audio_codec", si.audioCodec.empty() ? "-" : si.audioCodec},
                         {"info.audio", si.sampleRate > 0 ? diag::format("%d Hz, ", si.sampleRate) + tracks::channelsName(si.channels) : "-"},
-                        {"info.output", si.audioOutput.empty() ? "-" : tr("info.output_value", {si.audioOutput})},
+                        {"info.output", screens::audioOutputInfo(si, app.playback().audioPlan())},
                         {"info.buffer", diag::format("%.1f s", si.cacheSeconds)},
                         {"info.network", si.cacheSpeed > 0 ? diag::format("%lld KB/s", si.cacheSpeed / 1000) : "-"},
-                        {"info.dropped", std::to_string(si.droppedFrames)},
+                        {"info.dropped", screens::droppedText(si)},
                         {"info.stability", tr(stabilityKey(preset))},
                         {"info.state", tr(statusKey(rs))},
                         {"info.recovery", std::to_string(recovery.attempts()) + " / " + std::to_string(recovery.maxAttempts())
@@ -610,9 +620,13 @@ namespace {
                                           + (reason.empty() ? "" : ", " + tr("info.last", {reason}))}};
                 std::string text;
                 for (const auto &l: lines) {
+                    if (!screens::infoLineInEdition(l.first)) {
+                        continue;   // NG25: Lite has no processing lines (it runs none)
+                    }
                     text += (text.empty() ? "" : "\n") + tr(l.first) + ":  " + l.second;
                 }
-                infoText->setText(text);
+                infoPanel.setDetail(text);   // engineering builds: every counter, beside the viewer's panel
+#endif
             }
         }
 
@@ -1071,7 +1085,7 @@ namespace {
                                     centreHint->getPosition().y);
         }
         ui::Label *pillText;
-        ui::Label *infoText;
+        screens::InfoPanel infoPanel;
         ui::Spinner *spinner;
         ui::Spinner *pillSpinner;
         ui::HintBar *hints;

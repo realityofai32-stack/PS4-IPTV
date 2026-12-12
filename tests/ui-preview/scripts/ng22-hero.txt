@@ -1,0 +1,6 @@
+wait 8
+shot home-resume
+press right 1
+wait 1
+shot home-details
+quit

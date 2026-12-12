@@ -1,0 +1,16 @@
+{
+  "ffprobe.json": {
+    "bytes": 2713,
+    "sha256": "e065b6cd4c028218b73d37720cfac0d26057df882c42fa14f4d8e8688b8fdddf"
+  },
+  "small.h264": {
+    "bytes": 2199,
+    "sha256": "75ad4562858c8c9ce7a3bcd16478a015d12dacd0970dd4ef1c905f922e6fd56d"
+  },
+  "small.yuv": {
+    "bytes": 353280,
+    "sha256": "283a8698778a9b1f64d156d35ca5626101f8ef45b7dadf17c127777b43c3ff9d"
+  },
+  "visible_yuv420p_fnv1a": "bdf811bc371be341",
+  "origin": "Existing SMALL array; original file and generator unchanged. Host FFmpeg re-decoded, not re-encoded."
+}

@@ -173,7 +173,7 @@ TEST(recovery_http_403_countdown) {
     CHECK(r.status() == Status::Refused);
     CHECK(!r.fallbackUsed());
     CHECK(r.secondsLeft(1) > pol.refusedDelays[0] - 0.01 && r.secondsLeft(1) <= pol.refusedDelays[0]);
-    CHECK(r.update(failed(FailKind::Refused, false), 5) == Action::None);   // countdown runs
+    CHECK(r.update(failed(FailKind::Refused, false), 1 + pol.refusedDelays[0] / 2) == Action::None);   // countdown runs
     CHECK(r.update(opening(0), 1 + pol.refusedDelays[0]) == Action::Reopen);
     // second 403 waits longer
     r.update(failed(FailKind::Refused, false), 20);
@@ -186,6 +186,25 @@ TEST(recovery_http_403_countdown) {
     CHECK_EQ(r.attempts(), 2);
     r.update(running(0), 60 + pol.healthyReset + 1);
     CHECK_EQ(r.attempts(), 0);
+}
+
+TEST(recovery_first_http_403_retries_quickly) {
+    // NG20: a provider's connection limit still counting the connection just closed answers 403 once; until NG19-FIX1
+    // the console never saw the 403 and re-opened after the first reconnect delay. Later 403s wait longer, as before.
+    for (StabilityPreset preset: {StabilityPreset::Fast, StabilityPreset::Balanced, StabilityPreset::MaxStability}) {
+        const Policy pol = policy(preset);
+        CHECK(pol.refusedDelays.size() >= 2);
+        CHECK(pol.refusedDelays[0] <= 2);
+        CHECK(pol.refusedDelays[1] >= 8);
+        Recovery r;
+        r.begin(pol, true, false, 0);
+        r.update(running(0), 0.5);
+        CHECK(r.update(failed(FailKind::Refused, true), 1) == Action::None);
+        CHECK(r.status() == Status::Refused);
+        CHECK(r.update(opening(0), 1 + pol.refusedDelays[0]) == Action::Reopen);
+        CHECK(r.update(failed(FailKind::Refused, false), 4) == Action::None);
+        CHECK(r.secondsLeft(4) >= 8);
+    }
 }
 
 TEST(recovery_format_fallback_once_and_fatal_errors) {
@@ -248,13 +267,13 @@ TEST(settings_stability_and_retry_roundtrip) {
     SettingsStore t("unused");
     std::string err;
     CHECK(t.deserialize(text, &err));
-    CHECK(t.get().stability == StabilityPreset::MaxStability);
+    CHECK(t.get().stability == StabilityPreset::Balanced);   // NG15: one fixed buffering, whatever was stored
     CHECK(!t.get().retryOnStall);
     CHECK(t.get().streamFormat == StreamFormat::Hls);
     // a Checkpoint 1 settings.json (no new keys) keeps the new defaults
     CHECK(t.deserialize(R"({"version":1,"streamFormat":"ts","loadImages":false})", &err));
     CHECK(t.get().stability == StabilityPreset::Balanced && t.get().retryOnStall);
     CHECK(t.get().streamFormat == StreamFormat::Ts && !t.get().loadImages);
-    CHECK(t.deserialize(R"({"playbackStability":"fast"})", &err) && t.get().stability == StabilityPreset::Fast);
+    CHECK(t.deserialize(R"({"playbackStability":"fast"})", &err) && t.get().stability == StabilityPreset::Balanced);
     CHECK(t.deserialize(R"({"playbackStability":"bogus"})", &err) && t.get().stability == StabilityPreset::Balanced);
 }

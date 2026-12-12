@@ -186,7 +186,7 @@ namespace {
                 pl.path.clear();
             }
             ui::background(this);
-            title = screens::header(this, pl.title.empty() ? tr("playlists.title") : pl.title);
+            title = screens::header(this, pl.title.empty() ? tr("playlists.title") : pl.title, "", screens::Section::Settings);
             context = new screens::HeaderContext(this, title);
             list = new ui::ListView(FloatRect(theme::SAFE_X, L::LIST_Y, theme::CONTENT_W, L::LIST_H), ROW_H, 4, this);
             add(list);
@@ -467,7 +467,7 @@ namespace {
     public:
         explicit MyPlaylistsScreen(App &a) : Screen(a) {
             ui::background(this);
-            ui::Label *title = screens::header(this, tr("playlists.title"));
+            ui::Label *title = screens::header(this, tr("playlists.title"), "", screens::Section::Settings);
             context = new screens::HeaderContext(this, title);
             list = new ui::ListView(FloatRect(theme::SAFE_X, L::LIST_Y, theme::CONTENT_W, L::LIST_H), ROW_H, 4, this);
             add(list);

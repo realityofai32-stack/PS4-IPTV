@@ -1,0 +1,26 @@
+# an HLS film with two sound tracks (PREVIEW_PUBLIC_HLS): another one is picked by hand while it plays, then to the end
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 6
+press options 1
+wait 1
+press x 1
+wait 1
+shot audio-list
+press up 1
+wait 0.5
+shot other-track
+press x 1
+wait 4
+shot after-change
+wait 32
+shot end
+quit

@@ -1,0 +1,43 @@
+name home hero
+wait 6
+check right
+check left
+name home rail
+check down
+check right
+check right
+check left
+name home navigation
+check up
+check up
+check right
+check right
+check right
+check right
+check right
+check right
+check right
+check right
+check right
+name settings
+press x 1
+wait 2
+check down
+check down
+check right
+check down
+check left
+check up
+press o 1
+wait 1
+name live tv
+press left 7
+wait 0.4
+press x 1
+wait 3
+check down
+check right
+check down
+check up
+press o 3
+wait 1

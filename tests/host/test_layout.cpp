@@ -39,24 +39,21 @@ TEST(layout_home) {
     using namespace layout::home;
     // the visible cards fill the content width exactly
     CHECK_EQ(CARDS_VISIBLE * CARD_W + (CARDS_VISIBLE - 1) * CARD_GAP, CONTENT_W);
-    // v3 media card: a landscape card whose poster area is a whole 2:3 poster taking 30-38 % of the width,
-    // exactly the Poster texture box (170 x 255, ImageLoader::boxes) so it is drawn 1:1, never cropped to 16:9
-    CHECK(CARD_W > CARD_H * 1.6f);
-    CHECK(CARD_H / CARD_ART_W > 1.49f && CARD_H / CARD_ART_W < 1.51f);
-    CHECK(CARD_ART_W / CARD_W >= 0.30f && CARD_ART_W / CARD_W <= 0.38f);
-    CHECK_EQ(CARD_ART_W, 170.0f);
-    CHECK_EQ(CARD_H, 255.0f);
-    // the text column beside it: a two-line title (2 x 35), a label line, a caption line and the progress bar
+    // V7 card (design-references/home.webp): a wide row - a portrait thumbnail at the left, then one title line,
+    // the meta line and a short progress bar, vertically centred
+    CHECK(CARD_W > CARD_H * 4.0f);
+    CHECK(CARD_H / CARD_ART_W > 1.4f && CARD_H / CARD_ART_W < 1.55f);   // the poster's own shape
+    CHECK(CARD_ART_W / CARD_W <= 0.2f);
     CHECK_EQ(CARD_TEXT_X + CARD_TEXT_W + CARD_PAD, CARD_W);
-    CHECK(CARD_TEXT_W >= 300);
-    CHECK(CARD_PAD - 4 + 2 * LINE_28 + 8 + LINE_24 + 4 + 28 < CARD_H - CARD_PAD - 6 - 8);
+    CHECK(CARD_TEXT_X > CARD_ART_W + 20 && CARD_TEXT_W >= 300 && CARD_BAR_W <= CARD_TEXT_W);
+    CHECK(LINE_28 + 8 + LINE_24 + 18 + PROGRESS_H < CARD_H - 20);
     // larger than the v2 cards (408 x 230 artwork)
     CHECK(CARD_W * CARD_H > 408.0f * 230.0f);
     // navigation: the icons end before the clock column, inside the safe area
     float iconsRight = CONTENT_W - CLOCK_W;
     float iconsLeft = iconsRight - 4 * ICON - 3 * ICON_GAP;
     CHECK(iconsLeft > CONTENT_W / 2);
-    CHECK(NAV_Y >= SAFE_Y - 10 && NAV_Y + NAV_H < NAV_BAND_H);
+    CHECK(NAV_Y >= 40 && NAV_Y + NAV_H < HAIRLINE_Y && HAIRLINE_Y < NAV_BAND_H);   // the reference: boxes at y 42
     // hero: buttons and progress inside the text column, above the first rail
     CHECK(RESUME_W + BUTTON_GAP + SECONDARY_W <= TEXT_W);
     CHECK(3 * SECONDARY_W + 2 * BUTTON_GAP <= TEXT_W);   // start state: three section buttons
@@ -107,7 +104,7 @@ TEST(layout_catalog) {
     CHECK(POSTER_H * (POSTER_FOCUS_SCALE - 1) / 2 + FOCUS_BORDER < ROW_GAP);
     // two whole rows end before the bottom fade; the peek row starts inside the visible area
     CHECK(GRID_Y + GRID_H <= BOTTOM_FADE_Y);
-    CHECK(GRID_Y + GRID_H + ROW_GAP < BOTTOM_SOLID_Y - 60);
+    CHECK(GRID_Y + GRID_H + ROW_GAP < HINTS_RULE_Y);   // the peek row starts above the hints' hairline
     // density: fewer, larger posters than v1 (8 x 3 of 140 x 210)
     const int v1Cells = 8 * 3;
     CHECK(COLUMNS * ROWS < v1Cells * 0.8f);
@@ -119,30 +116,33 @@ TEST(layout_catalog) {
 
 TEST(layout_details) {
     using namespace layout::detail;
-    // movie: poster and text column side by side, all actions on one line
-    CHECK(M_POSTER_X + M_POSTER_W < M_TEXT_X);
+    // movie (design-references/movie-details.webp): the poster at the left margin, the text column beside it, the
+    // technical columns under a hairline
+    CHECK_EQ(M_POSTER_X, SAFE_X);
+    CHECK(M_TEXT_X >= M_POSTER_X + M_POSTER_W + 48);
     CHECK_EQ(M_TEXT_X + M_TEXT_W, SAFE_RIGHT);
-    CHECK(360 + 3 * 270 + 3 * 24 <= M_TEXT_W);
-    CHECK(M_PLOT_W <= M_TEXT_W);
-    CHECK(M_POSTER_Y + M_POSTER_H < CONTENT_BOTTOM);
-    CHECK(M_BUTTONS_MIN_Y + 76 < CONTENT_BOTTOM);
-    CHECK(BACKDROP_X + BACKDROP_FADE_LEFT < SCREEN_W);
-    CHECK(M_BACKDROP_FADE_BOTTOM + BACKDROP_FADE_TOP < SCREEN_H);
-    // series: compact top, actions bottom-aligned with the cover, four episode rows on screen
+    CHECK(M_PLOT_W <= M_TEXT_W && M_PROGRESS_W <= M_PLOT_W);
+    CHECK(M_POSTER_Y + M_POSTER_H + 40 <= M_INFO_Y);
+    CHECK(M_BUTTONS_MIN_Y + BUTTON_H + 40 <= M_INFO_Y);
+    CHECK(M_INFO_Y + 120 <= CONTENT_BOTTOM);
+    CHECK(M_POSTER_H / M_POSTER_W > 1.49f && M_POSTER_H / M_POSTER_W < 1.51f);   // 2:3
+    // four buttons fit at their smallest (screens::layoutButtons shrinks longer captions to fit)
+    CHECK(4 * BUTTON_MIN_W + 3 * BUTTON_GAP <= M_TEXT_W && BUTTON_MIN_W < BUTTON_MAX_W);
+    // series (series-details.webp): a smaller cover at the left, the actions beside it, the seasons as tabs between
+    // two hairlines, four episode rows
+    CHECK_EQ(S_COVER_X, SAFE_X);
+    CHECK(S_TEXT_X >= S_COVER_X + S_COVER_W + 40);
     CHECK_EQ(S_TEXT_X + S_TEXT_W, SAFE_RIGHT);
-    CHECK_EQ(S_BUTTONS_Y + S_BUTTON_H, S_COVER_Y + S_COVER_H);
-    CHECK(S_RESUME_W + 24 + S_FAVORITE_W <= S_TEXT_W);
-    CHECK(S_SEASONS_Y >= S_COVER_Y + S_COVER_H + 24);
+    CHECK(S_PLOT_W <= S_TEXT_W && S_SEASONS_W <= CONTENT_W);
+    CHECK(3 * BUTTON_MIN_W + 2 * BUTTON_GAP <= S_TEXT_W);
+    CHECK(S_TABS_RULE_Y >= S_BUTTONS_Y + S_BUTTON_H + 24 && S_TABS_RULE_Y >= S_COVER_Y + S_COVER_H + 24);
+    CHECK(S_SEASONS_Y > S_TABS_RULE_Y);
     CHECK(S_EPISODES_Y >= S_SEASONS_Y + S_CHIP_H + 16);
     CHECK_EQ(listRows(S_EPISODES_H, S_ROW_H, S_ROW_GAP), 4);
     CHECK(S_EPISODES_Y + S_EPISODES_H <= CONTENT_BOTTOM);
     CHECK(S_THUMB_H < S_ROW_H);
     CHECK(S_THUMB_W / S_THUMB_H > 1.77f && S_THUMB_W / S_THUMB_H < 1.78f);   // 16:9
-    CHECK(S_BACKDROP_FADE_BOTTOM + BACKDROP_FADE_TOP <= S_BACKDROP_H);
-    // the backdrop has dissolved before the episode list starts
-    CHECK(S_BACKDROP_H <= S_EPISODES_Y + 200);
-    // the information area is smaller than v1's (header to the episode list: 560 px)
-    CHECK(S_EPISODES_Y < 560);
+    CHECK(S_EPISODES_Y < 580);   // the reference: the first episode row right under the tabs
 }
 
 TEST(layout_live) {
@@ -151,7 +151,7 @@ TEST(layout_live) {
     CHECK(CH_X + CH_W < PANEL_X);
     CHECK_EQ(PANEL_X + PANEL_W, SAFE_RIGHT);
     CHECK(inside(PANEL_X, PANEL_W));
-    CHECK_EQ(listRows(LIST_H, CH_ROW_H, CH_ROW_GAP), 10);
+    CHECK_EQ(listRows(LIST_H, CH_ROW_H, CH_ROW_GAP), 9);   // under the V7 page line
     CHECK(LIST_Y + LIST_H <= CONTENT_BOTTOM);
     CHECK(LIST_Y + PANEL_H <= CONTENT_BOTTOM);
     // the card holds logo, two-line name, category, number and favorite above the Watch pill
@@ -181,11 +181,11 @@ TEST(layout_settings) {
     CHECK(DIVIDER_X < PANEL_X);
     CHECK_EQ(PANEL_X + PANEL_W, SAFE_RIGHT);
     CHECK(SECTION_Y + 32 * 1.25f < LIST_Y);
-    CHECK_EQ(listRows(LIST_H, ROW_H, 0), 10);
+    CHECK_EQ(listRows(LIST_H, ROW_H, 0), 9);
     CHECK(LIST_Y + LIST_H <= CONTENT_BOTTOM);
-    // the accent presets fill the palette grid exactly (3 x 3)
+    // the accent presets fill the palette grid exactly (2 x 5: V7 White, V7 Coral and the earlier presets, whole names)
     CHECK_EQ(palette::ACCENT_COUNT % PALETTE_COLUMNS, 0);
-    CHECK_EQ(palette::ACCENT_COUNT / PALETTE_COLUMNS, 3);
+    CHECK_EQ(palette::ACCENT_COUNT / PALETTE_COLUMNS, 5);
     // nine categories fit the rail without scrolling
     CHECK(listRows(CONTENT_BOTTOM - CONTENT_TOP, CAT_ROW_H, RAIL_ROW_GAP) >= 9);
 }

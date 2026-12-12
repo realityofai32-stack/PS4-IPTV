@@ -11,6 +11,7 @@
 #include "../../src/platform/redact.h"
 #include "../../src/player/mpv_log_filter.h"
 #include "../../src/player/subtitle_font.h"
+#include "../../src/player/subtitle_font_cache.h"
 
 namespace {
     std::string tempDir(const char *name) {
@@ -152,6 +153,42 @@ TEST(subtitle_font_is_installed_once_and_replaced_when_it_changes) {
     CHECK(!fs::exists(fs::join(mpv2, "subfont.ttf")));
 }
 
+// NG26-FIX2: the default subtitle font kept in memory for FreeType (the FT_New_Face wrap serves it from there)
+TEST(subtitle_font_kept_in_memory_is_found_by_its_path_only) {
+    using namespace subfontcache;
+    CHECK_EQ(normalize("/data/PS4IPTV/mpv/subfont.ttf"), std::string("/data/PS4IPTV/mpv/subfont.ttf"));
+    CHECK_EQ(normalize("/data/PS4IPTV//mpv/./subfont.ttf"), std::string("/data/PS4IPTV/mpv/subfont.ttf"));
+    CHECK_EQ(normalize("/data/PS4IPTV/mpv/"), std::string("/data/PS4IPTV/mpv"));
+    CHECK_EQ(normalize("/data/./x/.hidden"), std::string("/data/x/.hidden"));
+    CHECK_EQ(normalize("/"), std::string("/"));
+    std::string dir = tempDir("subfont_cache");
+    const std::string font = fs::join(dir, "subfont.ttf"), other = fs::join(dir, "other.ttf");
+    std::string error;
+    CHECK(find(font.c_str()) == nullptr);
+    CHECK(!preload(font, 4096, &error));   // no file yet: nothing kept
+    CHECK(!error.empty());
+    CHECK(kept() == nullptr);
+    std::string bytes(3000, '\0');
+    for (size_t i = 0; i < bytes.size(); i++) bytes[i] = (char) (i * 7 + 3);
+    CHECK(fs::writeFileReplace(font, bytes));
+    CHECK(fs::writeFileReplace(other, std::string(10, 'x')));
+    error.clear();
+    CHECK(!preload(font, 2048, &error));   // larger than allowed: not kept
+    CHECK(kept() == nullptr);
+    CHECK(preload(font, 4096, &error));
+    const Font *f = find(font.c_str());
+    CHECK(f != nullptr);
+    CHECK(f != nullptr && f->size == bytes.size() && std::string((const char *) f->data, f->size) == bytes);
+    const std::string doubled = dir + "//./subfont.ttf";
+    CHECK(find(doubled.c_str()) == f);            // the same file named another way
+    CHECK(find(other.c_str()) == nullptr);        // any other font opens its file as before
+    CHECK(find(nullptr) == nullptr);
+    CHECK(preload(other, 4096, &error));          // the first kept font stays
+    CHECK(kept() == f && find(other.c_str()) == nullptr);
+    CHECK(fs::writeFileReplace(font, std::string(5, 'y')));   // what FreeType gets does not change under it
+    CHECK(std::string((const char *) find(font.c_str())->data, f->size) == bytes);
+}
+
 TEST(libass_font_search_lines_are_recognised) {
     uint32_t cp = 1;
     CHECK(mpvlog::isFontSearchLine("Glyph 0x627 not found, selecting one more font for (sans-serif, 400, 0)", &cp));
@@ -205,6 +242,23 @@ TEST(font_search_flood_is_summarised_not_written) {
     CHECK(f.missingCodePoints().empty());
     CHECK(f.admit("fontselect: (Arial, 400, 0) -> /x/subfont.ttf, 0, (none)", true, t));
     CHECK(f.endSession().empty());   // nothing was held back
+}
+
+TEST(font_choices_held_back_are_not_reported_as_missing_glyphs) {
+    // NG24, the NG23 console log: a film whose subtitle language was changed a few times printed only font choices;
+    // the summary said "the subtitle font has no glyph for 0 character(s)"
+    mpvlog::Filter f;
+    int written = 0;
+    for (int i = 0; i < mpvlog::Filter::FONT_LINES_KEPT + 2; i++) {
+        written += f.admit("fontselect: Using default font: (sans-serif, 400, 0) -> /x/subfont.ttf, 0, (none)", true,
+                           10.0 + i);
+    }
+    CHECK_EQ(written, mpvlog::Filter::FONT_LINES_KEPT);
+    CHECK(f.missingCodePoints().empty());
+    std::string end = f.endSession();
+    CHECK(end.find("no glyph") == std::string::npos);
+    CHECK(end.find("2 font selection line(s) not written (no character was missing from the subtitle font)")
+          != std::string::npos);
 }
 
 TEST(font_search_summary_is_periodic_and_lists_a_bounded_number_of_code_points) {

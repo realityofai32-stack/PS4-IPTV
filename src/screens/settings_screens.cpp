@@ -12,24 +12,43 @@
 #include <algorithm>
 
 #include "common.h"
+#include "subtitle_preview.h"
 #include "../ui/option_input.h"
 #include "build_info.h"
+#include "../app/diagnostics_export.h"
+#include "../app/edition.h"
 #include "../downloads/download_model.h"
+#include "../media/local_media.h"
+#include "../player/gpu/device.h"
+#include "../player/hwdec/broker.h"
+#include "../platform/clock.h"
+#include "../platform/fs.h"
 #include "../platform/log.h"
 #include "../platform/startup_state.h"
 #include "../platform/system_info.h"
 #include "../storage/catalog_cache.h"
+#include "../torrent/engine.h"
 
 using namespace c2d;
 using screens::SettingsPage;
 
 namespace {
+    // NG16-FIX1: the crash guards' state (app/crash_guard.h) for the diagnostics ZIP
+    std::string guardLines(const Settings &set) {
+        auto one = [](const char *name, const crashguard::Feature &f) {
+            return diag::format("%s: points %d, quiet ends %d, paused starts %d, pauses %d%s\n", name, f.points, f.quiet,   // i18n-exempt: log text
+                                f.pausedStarts, f.pauses, f.off ? ", off for this build" : "");   // i18n-exempt: diagnostic text
+        };
+        return "crash guards\n" + one("  hardware decoding", set.hwGuard) + one("  extended mode", set.extGuard)   // i18n-exempt: diagnostic text
+               + one("  graphics processor drawing", set.gpuGuard) + one("  video processing", set.fxGuard);   // i18n-exempt: diagnostic text
+    }
+
 
     // three columns: categories | the category's settings | what the focused setting does
     namespace L = layout::settings;
 
     const float VALUE_RIGHT = 24;      // right padding of the value column
-    const float VALUE_W = 300;
+    const float VALUE_W = 300;         // the starting width (rows share it by their texts: SettingRow::split)
     const float SWITCH_W = 64;
     const float SWITCH_H = 34;
     const float SWATCH_R = 14;
@@ -54,12 +73,56 @@ namespace {
         std::function<void()> run;                // Action, Swatch
         std::function<std::string()> describe;    // text for the description panel
         std::vector<int> swatches;                // Palette: palette::ACCENTS indices, left to right
+        bool subtitlePreview = false;             // NG16-FIX1: the description panel shows the subtitle preview
     };
 
     struct Category {
         std::string name;
         std::vector<SettingItem> items;
     };
+
+    // Settings > Diagnostics > Export diagnostics (NG15): one ZIP with this build's validation results and logs
+    // (app/diagnostics_export.h), on the first USB drive that takes it. Nothing else goes to a drive by itself.
+    void exportDiagnostics(App &app) {
+        // i18n-exempt-begin: the file's contents and name
+        std::vector<std::string> hosts;
+        for (const iptv::Profile &p: app.profiles().profiles()) {
+            for (const std::string *address: {&p.server, &p.playlistUrl}) {
+                const std::string h = report::hostOf(*address);
+                if (!h.empty()) hosts.push_back(h);
+            }
+        }
+        const Settings &set = app.settings().get();
+        std::vector<report::File> files;
+        files.push_back({"build.txt", diag::format("V7 Player %s %s, build %s (%s), firmware %s, %s\npicture %d, motion "
+                                                   "smoothing %d (saved; Lite runs both off), hardware decoding %s, "
+                                                   "extended %s, GPU drawing %s (crash guards of build '%s'), language "
+                                                   "%s\n", edition::name(), APP_VERSION,
+                                                   BUILD_CHECKPOINT_ID, BUILD_PACKAGE_VERSION,
+                                                   sysinfo::firmwareVersion().c_str(),
+                                                   sysinfo::proConsole() ? "PS4 Pro" : "base PS4", set.pictureRestoration,
+                                                   set.motionSmoothing, set.hwDecode ? "on" : "off",
+                                                   set.hwDecodeExtended ? "on" : "off", set.gpuDrawing ? "on" : "off",
+                                                   set.guardBuild.c_str(), set.language.c_str())
+                                       + guardLines(set)});
+        // i18n-exempt-end
+        // NG17-FIX3: the logs are read on a worker; the console keeps the file (<data>/reports/), then the USB copy (app/report_store.h)
+        static std::shared_ptr<report::ExportState> running;
+        if (running != nullptr && running->now() != report::Phase::Done) {
+            app.toast(tr("diagnostics.copy_log.working"), ToastKind::Info);
+            return;
+        }
+        app.toast(tr("diagnostics.copy_log.working"), ToastKind::Info);
+        App *owner = &app;   // the App outlives its jobs (JobSystem::stop joins them first)
+        running = report::start(app.jobs(), APP_DATA_DIR, BUILD_CHECKPOINT_ID, "Diagnostics", "", std::move(files), true,   // i18n-exempt: a file name part
+                                hosts, [owner](const reportstore::Result &r) {
+            if (r.usb == reportstore::Usb::Synced) {
+                owner->toast(tr("diagnostics.copy_log.done", {fs::shownPath(r.usbPath)}), ToastKind::Success);
+            } else {
+                owner->toast(tr("diagnostics.copy_log.failed", {r.local ? r.name : r.localError}), ToastKind::Error);
+            }
+        });
+    }
 
     std::string sizeText(int64_t bytes) {
         if (bytes < 0) {
@@ -81,7 +144,6 @@ namespace {
     public:
         SettingRow(float w, float h) : ui::RowFrame(w, h, 0) {
             caption = ui::label(this, "", theme::BODY, layout::ROW_PAD + 4, ui::Label::centerOffset(theme::BODY, h));
-            caption->setMaxWidth(w - layout::ROW_PAD - VALUE_W - 40);
             value = ui::label(this, "", theme::LABEL + 2, 0, ui::Label::centerOffset(theme::LABEL + 2, h),
                               ui::Weight::SemiBold);
             value->setAlign(ui::Align::Right, w - VALUE_RIGHT);
@@ -131,6 +193,7 @@ namespace {
             setDivider(!isPalette);
             setState(focused && !isPalette);   // palette rows: the focused cell carries the focus
             caption->setVisibility(isPalette ? Visibility::Hidden : Visibility::Visible);
+            caption->setMaxWidth(0);
             caption->setText(item.caption);
             caption->setColor(focused ? theme::textStrong() : theme::textPrimary());
             track->setVisibility(isToggle ? Visibility::Visible : Visibility::Hidden);
@@ -171,6 +234,7 @@ namespace {
                 knob->setPosition(on ? SWITCH_W - 5 - 2 * r : 5, 5);
                 switchText->setText(tr(on ? "common.on" : "common.off"));
                 switchText->setColor(focused ? theme::textPrimary() : theme::textSecondary());
+                split(SWITCH_W + 16 + switchText->width());
                 return;
             }
             const unsigned vs = theme::LABEL + 2;
@@ -178,7 +242,9 @@ namespace {
                 int current = item.choice();
                 // position dots only for short choices (language lists are long)
                 int n = (int) item.options.size() <= (int) dots.size() ? (int) item.options.size() : 0;
+                value->setMaxWidth(0);
                 value->setText(item.options[(size_t) current]);
+                split(value->width());
                 value->setColor(focused ? theme::textStrong() : theme::textPrimary());
                 value->setPosition(0, ui::Label::centerOffset(vs, h) - (n > 0 ? 7 : 0));
                 // option position: small dots under the value, right-aligned with it
@@ -190,12 +256,29 @@ namespace {
                 }
                 return;
             }
+            value->setMaxWidth(0);
             value->setText(item.info ? item.info() : "");
+            split(value->width());
             value->setColor(focused ? theme::textPrimary() : theme::textMuted());
             value->setPosition(0, ui::Label::centerOffset(vs, h));
         }
 
     private:
+        // NG16-FIX1: the caption and the value share the row by what they need (EN and TR alike): both in full when
+        // they fit; otherwise the caption keeps its full width up to what leaves the value MIN_VALUE_W
+        void split(float valueW) {
+            const float room = getSize().x - (layout::ROW_PAD + 4) - VALUE_RIGHT - 32;
+            const float cw = caption->width();
+            if (cw + valueW <= room) {
+                value->setMaxWidth(std::max(valueW, 1.0f) + 1);
+                return;
+            }
+            const float MIN_VALUE_W = 180;
+            const float capW = std::min(cw, room - std::min(valueW, MIN_VALUE_W));
+            caption->setMaxWidth(capW);
+            value->setMaxWidth(room - capW);
+        }
+
         ui::Label *caption;
         ui::Label *value;
         std::vector<CircleShape *> dots;
@@ -209,14 +292,14 @@ namespace {
     public:
         SettingsScreen(App &a, SettingsPage p) : Screen(a), categoriesAdapter(this) {
             ui::background(this);
-            screens::header(this, tr("settings.title"));
+            screens::header(this, tr("settings.title"), "", screens::Section::Settings);
             buildCategories();
             switch (p) {
                 case SettingsPage::Storage:
                     catIndex = CAT_DOWNLOADS;
                     break;
                 case SettingsPage::Diagnostics:
-                    catIndex = CAT_DIAGNOSTICS;
+                    catIndex = CAT_ADVANCED;
                     break;
                 default:
                     catIndex = CAT_APPEARANCE;
@@ -239,6 +322,9 @@ namespace {
             panelText = ui::label(this, "", theme::LABEL, L::PANEL_X, 0, ui::Weight::Regular, theme::textSecondary());
             panelText->setMaxWidth(L::PANEL_W);
             panelText->setMaxLines(20);
+            subPreview = new screens::SubtitlePreview(L::PANEL_X, 0, L::PANEL_W, std::string(APP_DATA_DIR) + "mpv");
+            subPreview->setVisibility(Visibility::Hidden);
+            add(subPreview);
             hints = screens::hintBar(this, {});
             categoryList->setSelected(catIndex);
             if (p == SettingsPage::Appearance) {
@@ -363,12 +449,13 @@ namespace {
         enum CategoryId {
             CAT_APPEARANCE,
             CAT_PLAYBACK,
-            CAT_AUDIO,
             CAT_VIDEO,
+            CAT_AUDIO,
+            CAT_SUBTITLES,   // NG26: out of "Audio & subtitles" (with the live preview of their look)
             CAT_DOWNLOADS,
             CAT_SOURCES,
             CAT_LANGUAGE,
-            CAT_DIAGNOSTICS,
+            CAT_ADVANCED,
             CAT_ABOUT
         };
 
@@ -480,17 +567,20 @@ namespace {
             refreshPanel();
         }
 
-        bool playbackRebuild = false;   // Auto-play changed: Playback's rows are built again after the toggle
+        bool playbackRebuild = false;   // Auto-play or hardware decoding changed: Playback's and Video's rows are built again
 
         std::vector<SettingItem> &items() { return cats[(size_t) catIndex].items; }
 
-        // Playback's rows depend on Auto-play (the card timing row): built again, the selection kept on its row
+        // Playback's rows depend on Auto-play (the card timing row), Video's on hardware decoding (the extended row):
+        // both are built again, the selection kept on its row
         void rebuildPlayback() {
             playbackRebuild = false;
             int at = list->selected();
             cats[CAT_PLAYBACK].items.clear();
             buildPlayback(cats[CAT_PLAYBACK].items);
-            if (catIndex == CAT_PLAYBACK) {
+            cats[CAT_VIDEO].items.clear();
+            buildVideo(cats[CAT_VIDEO].items);
+            if (catIndex == CAT_PLAYBACK || catIndex == CAT_VIDEO) {
                 list->reload();
                 list->setSelected(std::min(at, (int) items().size() - 1));
                 refreshPanel();
@@ -576,7 +666,19 @@ namespace {
             std::string text = focus == 0 && catIndex == CAT_APPEARANCE ? tr("settings.cat.appearance.desc")
                                : item.describe ? item.describe() : "";
             panelText->setText(text);
-            panelText->setPosition(L::PANEL_X, L::LIST_Y + panelTitle->height() + 14);
+            float textY = L::LIST_Y + panelTitle->height() + 14;
+            if (focus != 0 && item.subtitlePreview) {
+                // NG16-FIX1: the live preview under the setting's name, its description below
+                subPreview->setPosition(L::PANEL_X, textY + 4);
+                // NG26: drawn by libass as playback draws it; two lines, with the language's own letters
+                subPreview->show(app.settings().get().subtitleStyle,
+                                 tr("subtitle.preview_sample") + "\n" + tr("subtitle.preview_sample2"));
+                subPreview->setVisibility(Visibility::Visible);
+                textY += subPreview->getSize().y + 28;
+            } else {
+                subPreview->setVisibility(Visibility::Hidden);
+            }
+            panelText->setPosition(L::PANEL_X, textY);
         }
 
         void save() {
@@ -631,22 +733,136 @@ namespace {
 
         // every category, in CategoryId order; `items` is filled by each builder
         void buildCategories() {
-            const char *names[] = {"appearance.title", "settings.cat.playback", "settings.cat.audio_subtitles",
-                                   "settings.cat.video", "settings.storage_title", "profiles.title", "settings.language",
-                                   "settings.diagnostics_title", "settings.cat.about"};
+            // NG26: ten categories, each one subject: a row is where a viewer looks for it (see tests/v7-ng26/UI.md)
+            const char *names[] = {"appearance.title", "settings.cat.playback", "settings.cat.video", "settings.cat.audio",
+                                   "settings.cat.subtitles", "settings.cat.storage", "profiles.title", "settings.language",
+                                   "settings.cat.advanced", "settings.cat.about"};
             for (const char *n: names) {
                 cats.push_back({tr(n), {}});
             }
             buildAppearance(cats[CAT_APPEARANCE].items);
             buildPlayback(cats[CAT_PLAYBACK].items);
-            buildAudio(cats[CAT_AUDIO].items);
             buildVideo(cats[CAT_VIDEO].items);
-            buildDownloads(cats[CAT_DOWNLOADS].items);
+            buildAudio(cats[CAT_AUDIO].items);
+            buildSubtitles(cats[CAT_SUBTITLES].items);
             buildStorage(cats[CAT_DOWNLOADS].items);
             buildSources(cats[CAT_SOURCES].items);
             buildLanguage(cats[CAT_LANGUAGE].items);
-            buildDiagnostics(cats[CAT_DIAGNOSTICS].items);
+            buildAdvanced(cats[CAT_ADVANCED].items);
             buildAbout(cats[CAT_ABOUT].items);
+        }
+
+        // ------------------------------------------------------------------ NG27: torrents (Storage)
+        // the peer-to-peer rows: allowed or not (the notice the player shows before the first torrent), what is
+        // uploaded, what is kept on the console
+        void buildTorrents(std::vector<SettingItem> &items, Settings &s) {
+            SettingItem allow;
+            allow.kind = Kind::Toggle;
+            allow.caption = tr("settings.torrents");
+            allow.toggle = [&s] { return s.torrentsAllowed; };
+            allow.setToggle = [this, &s](bool on) {
+                s.torrentsAllowed = on;
+                save();
+            };
+            allow.describe = [] { return tr("settings.torrents.desc") + "\n\n" + tr("torrent.notice.text"); };
+            items.push_back(allow);
+
+            SettingItem upload;
+            upload.kind = Kind::Choice;
+            upload.caption = tr("settings.torrent_upload");
+            for (int v: torrentUploadChoices()) {
+                upload.options.push_back(v == 0 ? tr("settings.torrent_upload.unlimited")
+                                                : tr("torrent.speed", {dl::formatBytes((int64_t) v * 1024)}));
+            }
+            upload.choice = [&s] {
+                const auto &c = torrentUploadChoices();
+                auto it = std::find(c.begin(), c.end(), s.torrentUploadKiB);
+                return it == c.end() ? 2 : (int) (it - c.begin());
+            };
+            upload.setChoice = [this, &s](int i) {
+                const auto &c = torrentUploadChoices();
+                s.torrentUploadKiB = c[(size_t) std::min(std::max(i, 0), (int) c.size() - 1)];
+                app.applyTorrentSettings();
+                save();
+            };
+            upload.describe = [] { return tr("settings.torrent_upload.desc"); };
+            items.push_back(upload);
+
+            SettingItem sharing;
+            sharing.kind = Kind::Toggle;
+            sharing.caption = tr("settings.torrent_keep_sharing");
+            sharing.toggle = [&s] { return s.torrentKeepSharing; };
+            sharing.setToggle = [this, &s](bool on) {
+                s.torrentKeepSharing = on;
+                app.applyTorrentSettings();
+                save();
+            };
+            sharing.describe = [] { return tr("settings.torrent_keep_sharing.desc"); };
+            items.push_back(sharing);
+
+            SettingItem dht;
+            dht.kind = Kind::Toggle;
+            dht.caption = tr("settings.torrent_dht");
+            dht.toggle = [&s] { return s.torrentDht; };
+            dht.setToggle = [this, &s](bool on) {
+                s.torrentDht = on;
+                app.applyTorrentSettings();
+                save();
+            };
+            dht.describe = [] { return tr("settings.torrent_dht.desc"); };
+            items.push_back(dht);
+
+            SettingItem cache;
+            cache.kind = Kind::Choice;
+            cache.caption = tr("settings.torrent_cache");
+            for (int v: torrentCacheChoices()) {
+                cache.options.push_back(dl::formatBytes((int64_t) v << 30));
+            }
+            cache.choice = [&s] {
+                const auto &c = torrentCacheChoices();
+                auto it = std::find(c.begin(), c.end(), s.torrentCacheGiB);
+                return it == c.end() ? 2 : (int) (it - c.begin());
+            };
+            cache.setChoice = [this, &s](int i) {
+                const auto &c = torrentCacheChoices();
+                s.torrentCacheGiB = c[(size_t) std::min(std::max(i, 0), (int) c.size() - 1)];
+                app.applyTorrentSettings();
+                save();
+            };
+            cache.describe = [] { return tr("settings.torrent_cache.desc"); };
+            items.push_back(cache);
+
+            SettingItem clear;
+            clear.caption = tr("settings.torrent_clear");
+            clear.info = [this] { return sizeText(torrentBytes); };
+            clear.run = [this] {
+                confirm(tr("settings.torrent_clear"), tr("settings.torrent_clear.text"), tr("common.clear"), [this] {
+                    torrent::Engine *engine = &app.torrents();
+                    app.jobs().submit(JobPriority::High, "clear-torrents", [engine](const CancelToken &) {   // i18n-exempt: job name
+                        engine->clearCache();   // the torrents that are not playing
+                    }, guarded([this] {
+                        LOG_I("settings", "torrent cache cleared");
+                        app.toast(tr("settings.torrent_cleared"), ToastKind::Success);
+                        refreshTorrentBytes();
+                    }));
+                });
+            };
+            clear.describe = [] { return tr("settings.torrent_clear.desc"); };
+            items.push_back(clear);
+
+            refreshTorrentBytes();
+        }
+
+        // the torrent cache's size, read on the worker (a folder walk)
+        void refreshTorrentBytes() {
+            auto bytes = std::make_shared<int64_t>(-1);
+            torrent::Engine *engine = &app.torrents();
+            app.jobs().submit(JobPriority::Low, "torrent-cache-size", [engine, bytes](const CancelToken &) {   // i18n-exempt: job name
+                *bytes = engine->cacheBytes();
+            }, guarded([this, bytes] {
+                torrentBytes = *bytes;
+                list->reload();
+            }));
         }
 
         // ------------------------------------------------------------------ Appearance
@@ -668,18 +884,6 @@ namespace {
                 };
                 items.push_back(row);
             }
-            SettingItem smooth;
-            smooth.kind = Kind::Toggle;
-            smooth.caption = tr("settings.smooth_scrolling");
-            smooth.toggle = [&s] { return s.smoothScrolling; };
-            smooth.setToggle = [this, &s](bool on) {
-                s.smoothScrolling = on;
-                ui::setSmoothScrolling(on);
-                save();
-            };
-            smooth.describe = [] { return tr("settings.smooth_scrolling.desc"); };
-            items.push_back(smooth);
-
             SettingItem images;
             images.kind = Kind::Toggle;
             images.caption = tr("settings.images");
@@ -691,216 +895,80 @@ namespace {
             };
             images.describe = [] { return tr("settings.images.desc"); };
             items.push_back(images);
+
+            SettingItem scrolling;
+            scrolling.kind = Kind::Toggle;
+            scrolling.caption = tr("settings.smooth_scrolling");
+            scrolling.toggle = [&s] { return s.smoothScrolling; };
+            scrolling.setToggle = [this, &s](bool on) {
+                s.smoothScrolling = on;
+                ui::setSmoothScrolling(on);
+                save();
+            };
+            scrolling.describe = [] { return tr("settings.smooth_scrolling.desc"); };
+            items.push_back(scrolling);
         }
 
-        // ------------------------------------------------------------------ Playback
-        void buildPlayback(std::vector<SettingItem> &items) {
-            Settings &s = app.settings().get();
-            SettingItem format;
-            format.kind = Kind::Choice;
-            format.caption = tr("settings.stream_format");
-            format.options = {tr("settings.stream_format.auto"), tr("settings.stream_format.ts"),
-                              tr("settings.stream_format.hls")};
-            format.choice = [&s] { return s.streamFormat == StreamFormat::Ts ? 1 : s.streamFormat == StreamFormat::Hls ? 2 : 0; };
-            format.setChoice = [this, &s](int i) {
-                s.streamFormat = i == 1 ? StreamFormat::Ts : i == 2 ? StreamFormat::Hls : StreamFormat::Auto;
-                save();
-            };
-            format.describe = [&s] {
-                return tr(s.streamFormat == StreamFormat::Ts ? "settings.stream_format.ts_desc"
-                          : s.streamFormat == StreamFormat::Hls ? "settings.stream_format.hls_desc"
-                                                                : "settings.stream_format.auto_desc");
-            };
-            items.push_back(format);
-
-            SettingItem stab;
-            stab.kind = Kind::Choice;
-            stab.caption = tr("settings.stability");
-            stab.options = {tr("stability.fast"), tr("stability.balanced"), tr("stability.max")};
-            stab.choice = [&s] { return s.stability == StabilityPreset::Fast ? 0 : s.stability == StabilityPreset::MaxStability ? 2 : 1; };
-            stab.setChoice = [this, &s](int i) {
-                s.stability = i == 0 ? StabilityPreset::Fast : i == 2 ? StabilityPreset::MaxStability
-                                                                      : StabilityPreset::Balanced;
-                save();
-            };
-            stab.describe = [&s] {
-                return tr(s.stability == StabilityPreset::Fast ? "settings.stability.fast_desc"
-                          : s.stability == StabilityPreset::MaxStability ? "settings.stability.max_desc"
-                                                                         : "settings.stability.balanced_desc");
-            };
-            items.push_back(stab);
-
-            SettingItem retry;
-            retry.kind = Kind::Toggle;
-            retry.caption = tr("settings.retry_stall");
-            retry.toggle = [&s] { return s.retryOnStall; };
-            retry.setToggle = [this, &s](bool on) {
-                s.retryOnStall = on;
-                save();
-            };
-            retry.describe = [&s] { return tr(s.retryOnStall ? "settings.retry_stall.on_desc" : "settings.retry_stall.off_desc"); };
-            items.push_back(retry);
-
-            SettingItem resume;
-            resume.kind = Kind::Toggle;
-            resume.caption = tr("settings.resume");
-            resume.toggle = [&s] { return s.resumeVod; };
-            resume.setToggle = [this, &s](bool on) {
-                s.resumeVod = on;
-                save();
-            };
-            resume.describe = [] { return tr("settings.resume.desc"); };
-            items.push_back(resume);
-
-            SettingItem autoNext;
-            autoNext.kind = Kind::Toggle;
-            autoNext.caption = tr("settings.autoplay");
-            autoNext.toggle = [&s] { return s.autoPlayNextEpisode; };
-            autoNext.setToggle = [this, &s](bool on) {
-                s.autoPlayNextEpisode = on;
-                save();
-                playbackRebuild = true;   // the card timing row appears / disappears (after this call: change())
-            };
-            autoNext.describe = [] { return tr("settings.autoplay.desc"); };
-            items.push_back(autoNext);
-
-            // when the Next Episode card appears (only with Auto-play on); its 7 s countdown never changes
-            if (s.autoPlayNextEpisode) {
-                SettingItem cardTime;
-                cardTime.kind = Kind::Choice;
-                cardTime.caption = tr("settings.next_card_time");
-                for (int v: nextCardChoices()) {
-                    cardTime.options.push_back(i18n::count("settings.next_card_seconds", (long long) v));
-                }
-                cardTime.choice = [&s] {
-                    const std::vector<int> &c = nextCardChoices();
-                    int v = clampNextCardSeconds(s.nextCardSeconds);
-                    for (size_t i = 0; i < c.size(); i++) {
-                        if (c[i] == v) {
-                            return (int) i;
-                        }
-                    }
-                    return 0;
-                };
-                cardTime.setChoice = [this, &s](int i) {
-                    const std::vector<int> &c = nextCardChoices();
-                    s.nextCardSeconds = c[(size_t) std::min(std::max(i, 0), (int) c.size() - 1)];
-                    save();
-                };
-                cardTime.describe = [] { return tr("settings.next_card_time.desc"); };
-                items.push_back(cardTime);
-            }
-
-            SettingItem tech;
-            tech.kind = Kind::Toggle;
-            tech.caption = tr("settings.tech_info");
-            tech.toggle = [&s] { return s.showTechnicalInfo; };
-            tech.setToggle = [this, &s](bool on) {
-                s.showTechnicalInfo = on;
-                save();
-            };
-            tech.describe = [] { return tr("settings.tech_info.desc"); };
-            items.push_back(tech);
-        }
-
-        // ------------------------------------------------------------------ Audio & subtitles (movies / episodes)
-        void buildAudio(std::vector<SettingItem> &items) {
-            Settings &s = app.settings().get();
-            std::vector<std::string> codes = languageCodes();
-            std::vector<std::string> names;
-            for (const auto &c: codes) {
-                names.push_back(c.empty() ? "" : tracks::languageName(c));
-            }
-            auto indexOfCode = [codes](const std::string &code) {
-                for (size_t i = 0; i < codes.size(); i++) {
-                    if (codes[i] == code) {
-                        return (int) i;
-                    }
-                }
-                return 0;
-            };
-
-            SettingItem audio;
-            audio.kind = Kind::Choice;
-            audio.caption = tr("settings.audio_language");
-            audio.options = names;
-            audio.options[0] = tr("settings.audio_language.auto");
-            audio.choice = [&s, indexOfCode] { return indexOfCode(s.audioLanguage); };
-            audio.setChoice = [this, &s, codes](int i) {
-                s.audioLanguage = codes[(size_t) i];
-                save();
-            };
-            audio.describe = [] { return tr("settings.audio_language.desc"); };
-            items.push_back(audio);
-
-            SettingItem subMode;
-            subMode.kind = Kind::Choice;
-            subMode.caption = tr("settings.subtitles");
-            subMode.options = {tr("common.off"), tr("settings.subtitles.auto"), tr("settings.subtitles.always")};
-            subMode.choice = [&s] { return (int) s.subtitleMode; };
-            subMode.setChoice = [this, &s](int i) {
-                s.subtitleMode = (tracks::SubtitleMode) i;
-                save();
-            };
-            subMode.describe = [&s] {
-                return tr(s.subtitleMode == tracks::SubtitleMode::Off ? "settings.subtitles.off_desc"
-                          : s.subtitleMode == tracks::SubtitleMode::Always ? "settings.subtitles.always_desc"
-                                                                           : "settings.subtitles.auto_desc");
-            };
-            items.push_back(subMode);
-
-            SettingItem subLang;
-            subLang.kind = Kind::Choice;
-            subLang.caption = tr("settings.subtitle_language");
-            subLang.options = names;
-            subLang.options[0] = tr("settings.subtitle_language.same");
-            subLang.choice = [&s, indexOfCode] { return indexOfCode(s.subtitleLanguage); };
-            subLang.setChoice = [this, &s, codes](int i) {
-                s.subtitleLanguage = codes[(size_t) i];
-                save();
-            };
-            subLang.describe = [] { return tr("settings.subtitle_language.desc"); };
-            items.push_back(subLang);
-
-            SettingItem subSize;
-            subSize.kind = Kind::Choice;
-            subSize.caption = tr("subtitle.size");
-            subSize.options = {tr("subtitle.size.small"), tr("subtitle.size.medium"), tr("subtitle.size.large")};
-            subSize.choice = [&s] { return std::min(std::max(s.subtitleSize, 0), 2); };
-            subSize.setChoice = [this, &s](int i) {
-                s.subtitleSize = i;
-                save();
-            };
-            subSize.describe = [] { return tr("settings.subtitle_size.desc"); };
-            items.push_back(subSize);
-
-            SettingItem subPos;
-            subPos.kind = Kind::Choice;
-            subPos.caption = tr("subtitle.position");
-            subPos.options = {tr("subtitle.position.bottom"), tr("subtitle.position.raised")};
-            subPos.choice = [&s] { return s.subtitlePosition == 1 ? 1 : 0; };
-            subPos.setChoice = [this, &s](int i) {
-                s.subtitlePosition = i;
-                save();
-            };
-            subPos.describe = [] { return tr("settings.subtitle_position.desc"); };
-            items.push_back(subPos);
-
-            SettingItem subShadow;
-            subShadow.kind = Kind::Toggle;
-            subShadow.caption = tr("subtitle.shadow");
-            subShadow.toggle = [&s] { return s.subtitleShadow; };
-            subShadow.setToggle = [this, &s](bool on) {
-                s.subtitleShadow = on;
-                save();
-            };
-            subShadow.describe = [] { return tr("settings.subtitle_shadow.desc"); };
-            items.push_back(subShadow);
-        }
-
-        // ------------------------------------------------------------------ Video (defaults; the Options panel changes only the current playback)
+        // ------------------------------------------------------------------ Video (NG7: the processing rows, out of
+        // Playback: picture and motion smoothing; Playback keeps how playback behaves)
         void buildVideo(std::vector<SettingItem> &items) {
+            // NG15: decoding, its extended mode and drawing on the graphics processor are fixed (always used where the
+            // PS4 can); only what the viewer sees is a choice here
             Settings &s = app.settings().get();
+            if (!edition::has(edition::Feature::PictureRestoration)) {
+                buildDisplayDefaults(items);   // NG26: the picture's shape, crop and zoom (were in Playback / Advanced)
+                // NG25, Lite: what Premium adds, said once here (no controls that do nothing)
+                SettingItem premium;
+                premium.kind = Kind::Action;
+                premium.caption = tr("edition.premium_title");
+                premium.info = [] { return std::string("V7 Player Premium"); };   // i18n-exempt: a product name
+                premium.describe = [] { return tr("edition.premium_desc"); };
+                items.push_back(premium);
+                return;
+            }
+            SettingItem picture;
+            picture.kind = Kind::Choice;
+            picture.caption = tr("settings.picture");
+            for (int i = 0; i < enhance::PICTURES; i++) {
+                picture.options.push_back(tr(enhance::pictureKey((enhance::Picture) i)));
+            }
+            picture.choice = [&s] { return s.pictureRestoration; };
+            picture.setChoice = [this, &s](int i) {
+                s.pictureRestoration = (int) enhance::clampPicture(i);
+                save();
+                app.applyEnhancement();
+            };
+            picture.describe = [&s] {
+                return tr(enhance::pictureDescKey(enhance::clampPicture(s.pictureRestoration))) + "\n\n" + tr("settings.picture.note");
+            };
+            items.push_back(picture);
+
+            SettingItem smooth;
+            smooth.kind = Kind::Choice;
+            smooth.caption = tr("settings.smooth");
+            for (int i = 0; i < enhance::SMOOTHS; i++) {
+                smooth.options.push_back(tr(enhance::smoothKey((enhance::Smooth) i)));
+            }
+            smooth.choice = [&s] { return s.motionSmoothing; };
+            smooth.setChoice = [this, &s](int i) {
+                s.motionSmoothing = (int) enhance::clampSmooth(i);
+                save();
+                app.applyEnhancement();
+            };
+            smooth.describe = [] {
+                double hz = enhance::Control::get().stats().screenHz;
+                return tr("settings.smooth.desc") + "\n\n"
+                       + (hz > 0 ? tr("settings.smooth.screen", {diag::format("%.2f", hz)})
+                                 : tr("settings.smooth.screen_unknown"));
+            };
+            items.push_back(smooth);
+            buildDisplayDefaults(items);
+        }
+
+        // NG26: what every playback starts with (the player's Options change only the current one)
+        void buildDisplayDefaults(std::vector<SettingItem> &items) {
+            Settings &s = app.settings().get();
+            // the picture shape every playback starts with (the player's Options change only the current one)
             SettingItem aspect;
             aspect.kind = Kind::Choice;
             aspect.caption = tr("settings.aspect");
@@ -952,31 +1020,267 @@ namespace {
             items.push_back(zoom);
         }
 
-        // ------------------------------------------------------------------ Downloads & storage
-        void buildDownloads(std::vector<SettingItem> &items) {
+        // ------------------------------------------------------------------ Playback
+        void buildPlayback(std::vector<SettingItem> &items) {
+            // NG15: buffering (the stability preset) is fixed: Balanced
             Settings &s = app.settings().get();
-            SettingItem retryDl;
-            retryDl.kind = Kind::Toggle;
-            retryDl.caption = tr("settings.retry_downloads");
-            retryDl.toggle = [&s] { return s.retryDownloads; };
-            retryDl.setToggle = [this, &s](bool on) {
-                s.retryDownloads = on;
-                app.downloads().setAutoRetry(on);
+            SettingItem src;
+            src.kind = Kind::Choice;
+            src.caption = tr("settings.sources");
+            src.options = {tr("settings.sources.balanced"), tr("settings.sources.picture"), tr("settings.sources.light")};
+            src.choice = [&s] { return (int) s.sourcePreference; };
+            src.setChoice = [this, &s](int i) {
+                s.sourcePreference = (quality::Preference) std::min(std::max(i, 0), 2);
                 save();
             };
-            retryDl.describe = [] { return tr("settings.retry_downloads.desc"); };
-            items.push_back(retryDl);
+            src.describe = [&s] {
+                return tr(s.sourcePreference == quality::Preference::Picture ? "settings.sources.picture_desc"
+                          : s.sourcePreference == quality::Preference::Light ? "settings.sources.light_desc"
+                                                                             : "settings.sources.balanced_desc");
+            };
+            items.push_back(src);
 
-            SettingItem resumeDl;
-            resumeDl.kind = Kind::Toggle;
-            resumeDl.caption = tr("settings.resume_downloads");
-            resumeDl.toggle = [&s] { return s.resumeDownloadsOnStart; };
-            resumeDl.setToggle = [this, &s](bool on) {
-                s.resumeDownloadsOnStart = on;
+            SettingItem resume;
+            resume.kind = Kind::Toggle;
+            resume.caption = tr("settings.resume");
+            resume.toggle = [&s] { return s.resumeVod; };
+            resume.setToggle = [this, &s](bool on) {
+                s.resumeVod = on;
                 save();
             };
-            resumeDl.describe = [] { return tr("settings.resume_downloads.desc"); };
-            items.push_back(resumeDl);
+            resume.describe = [] { return tr("settings.resume.desc"); };
+            items.push_back(resume);
+
+            SettingItem autoNext;
+            autoNext.kind = Kind::Toggle;
+            autoNext.caption = tr("settings.autoplay");
+            autoNext.toggle = [&s] { return s.autoPlayNextEpisode; };
+            autoNext.setToggle = [this, &s](bool on) {
+                s.autoPlayNextEpisode = on;
+                save();
+                playbackRebuild = true;   // the card timing row appears / disappears (after this call: change())
+            };
+            autoNext.describe = [] { return tr("settings.autoplay.desc"); };
+            items.push_back(autoNext);
+
+            // when the Next Episode card appears (only with Auto-play on); its 7 s countdown never changes
+            if (s.autoPlayNextEpisode) {
+                SettingItem cardTime;
+                cardTime.kind = Kind::Choice;
+                cardTime.caption = tr("settings.next_card_time");
+                for (int v: nextCardChoices()) {
+                    cardTime.options.push_back(i18n::count("settings.next_card_seconds", (long long) v));
+                }
+                cardTime.choice = [&s] {
+                    const std::vector<int> &c = nextCardChoices();
+                    int v = clampNextCardSeconds(s.nextCardSeconds);
+                    for (size_t i = 0; i < c.size(); i++) {
+                        if (c[i] == v) {
+                            return (int) i;
+                        }
+                    }
+                    return 0;
+                };
+                cardTime.setChoice = [this, &s](int i) {
+                    const std::vector<int> &c = nextCardChoices();
+                    s.nextCardSeconds = c[(size_t) std::min(std::max(i, 0), (int) c.size() - 1)];
+                    save();
+                };
+                cardTime.describe = [] { return tr("settings.next_card_time.desc"); };
+                items.push_back(cardTime);
+            }
+        }
+
+        // ------------------------------------------------------------------ Audio (movies / episodes)
+        void buildAudio(std::vector<SettingItem> &items) {
+            Settings &s = app.settings().get();
+            std::vector<std::string> codes = languageCodes();
+            std::vector<std::string> names;
+            for (const auto &c: codes) {
+                names.push_back(c.empty() ? "" : tracks::languageName(c));
+            }
+            auto indexOfCode = [codes](const std::string &code) {
+                for (size_t i = 0; i < codes.size(); i++) {
+                    if (codes[i] == code) {
+                        return (int) i;
+                    }
+                }
+                return 0;
+            };
+
+            SettingItem audio;
+            audio.kind = Kind::Choice;
+            audio.caption = tr("settings.audio_language");
+            audio.options = names;
+            audio.options[0] = tr("settings.audio_language.auto");
+            audio.choice = [&s, indexOfCode] { return indexOfCode(s.audioLanguage); };
+            audio.setChoice = [this, &s, codes](int i) {
+                s.audioLanguage = codes[(size_t) i];
+                save();
+            };
+            audio.describe = [] { return tr("settings.audio_language.desc"); };
+            items.push_back(audio);
+
+            // NG21: the sound (player/audio_fx.h); applied to a playing video at once. NG25: Premium only
+            const bool premiumSound = edition::has(edition::Feature::DialogueEnhancement);
+            SettingItem dialogue;
+            dialogue.kind = Kind::Toggle;
+            dialogue.caption = tr("settings.dialogue");
+            dialogue.toggle = [&s] { return s.dialogueEnhancement; };
+            dialogue.setToggle = [this, &s](bool on) {
+                s.dialogueEnhancement = on;
+                save();
+                app.applyAudio();
+            };
+            dialogue.describe = [] { return tr("settings.dialogue.desc"); };
+            if (premiumSound) {
+                items.push_back(dialogue);
+            }
+
+            SettingItem night;
+            night.kind = Kind::Toggle;
+            night.caption = tr("settings.night");
+            night.toggle = [&s] { return s.nightMode; };
+            night.setToggle = [this, &s](bool on) {
+                s.nightMode = on;
+                save();
+                app.applyAudio();
+            };
+            night.describe = [] { return tr("settings.night.desc"); };
+            if (edition::has(edition::Feature::NightMode)) {
+                items.push_back(night);
+            }
+
+            SettingItem delay;
+            delay.kind = Kind::Choice;
+            delay.caption = tr("settings.audio_delay");
+            for (int ms: audiofx::delayChoices()) {
+                delay.options.push_back(screens::audioDelayText(ms));
+            }
+            delay.choice = [&s] {
+                const std::vector<int> &c = audiofx::delayChoices();
+                const int v = audiofx::clampDelay(s.audioDelayMs);
+                for (size_t i = 0; i < c.size(); i++) {
+                    if (c[i] == v) {
+                        return (int) i;
+                    }
+                }
+                return 0;
+            };
+            delay.setChoice = [this, &s](int i) {
+                const std::vector<int> &c = audiofx::delayChoices();
+                s.audioDelayMs = c[(size_t) std::min(std::max(i, 0), (int) c.size() - 1)];
+                save();
+                app.applyAudio();
+            };
+            delay.describe = [] { return tr("settings.audio_delay.desc"); };
+            items.push_back(delay);
+        }
+
+        // ------------------------------------------------------------------ Subtitles (NG26: its own category)
+        void buildSubtitles(std::vector<SettingItem> &items) {
+            Settings &s = app.settings().get();
+            std::vector<std::string> codes = languageCodes();
+            std::vector<std::string> names;
+            for (const auto &c: codes) {
+                names.push_back(c.empty() ? "" : tracks::languageName(c));
+            }
+            auto indexOfCode = [codes](const std::string &code) {
+                for (size_t i = 0; i < codes.size(); i++) {
+                    if (codes[i] == code) {
+                        return (int) i;
+                    }
+                }
+                return 0;
+            };
+
+            SettingItem subMode;
+            subMode.kind = Kind::Choice;
+            subMode.caption = tr("settings.subtitles");
+            subMode.options = {tr("common.off"), tr("settings.subtitles.auto"), tr("settings.subtitles.always")};
+            subMode.choice = [&s] { return (int) s.subtitleMode; };
+            subMode.setChoice = [this, &s](int i) {
+                s.subtitleMode = (tracks::SubtitleMode) i;
+                save();
+            };
+            subMode.describe = [&s] {
+                return tr(s.subtitleMode == tracks::SubtitleMode::Off ? "settings.subtitles.off_desc"
+                          : s.subtitleMode == tracks::SubtitleMode::Always ? "settings.subtitles.always_desc"
+                                                                           : "settings.subtitles.auto_desc");
+            };
+            items.push_back(subMode);
+
+            SettingItem subLang;
+            subLang.kind = Kind::Choice;
+            subLang.caption = tr("settings.subtitle_language");
+            subLang.options = names;
+            subLang.options[0] = tr("settings.subtitle_language.same");
+            subLang.choice = [&s, indexOfCode] { return indexOfCode(s.subtitleLanguage); };
+            subLang.setChoice = [this, &s, codes](int i) {
+                s.subtitleLanguage = codes[(size_t) i];
+                save();
+            };
+            subLang.describe = [] { return tr("settings.subtitle_language.desc"); };
+            items.push_back(subLang);
+
+            // NG16-FIX1: the subtitle style - a preset, its ten attributes, Reset; the panel shows a live preview
+            SettingItem presetRow;
+            presetRow.kind = Kind::Choice;
+            presetRow.caption = tr("subtitle.preset");
+            for (int p = 0; p < substyle::PRESETS; p++) {
+                presetRow.options.push_back(tr(substyle::presetKey(p)));
+            }
+            presetRow.options.push_back(tr("subtitle.preset.custom"));
+            presetRow.choice = [&s] {
+                const int p = substyle::presetOf(s.subtitleStyle);
+                return p < 0 ? substyle::PRESETS : p;
+            };
+            presetRow.setChoice = [this, &s](int i) {
+                if (i < substyle::PRESETS) {   // "Custom" is where a change below leads, not a look of its own
+                    s.subtitleStyle = substyle::preset(i);
+                    save();
+                }
+            };
+            presetRow.describe = [] { return tr("settings.subtitle_preset.desc"); };
+            presetRow.subtitlePreview = true;
+            items.push_back(presetRow);
+
+            for (int f = 0; f < substyle::FIELDS; f++) {
+                const auto field = (substyle::Field) f;
+                SettingItem row;
+                row.kind = Kind::Choice;
+                row.caption = tr(substyle::fieldKey(field));
+                for (int v = 0; v < substyle::count(field); v++) {
+                    row.options.push_back(tr(substyle::optionKey(field, v)));
+                }
+                row.choice = [&s, field] { return substyle::clamp(s.subtitleStyle)[field]; };
+                row.setChoice = [this, &s, field](int i) {
+                    s.subtitleStyle[field] = i;
+                    s.subtitleStyle = substyle::clamp(s.subtitleStyle);
+                    save();
+                };
+                row.describe = [field] {
+                    return tr(field == substyle::Shadow ? "settings.subtitle_shadow.desc" : "settings.subtitle_style.desc");
+                };
+                row.subtitlePreview = true;
+                items.push_back(row);
+            }
+
+            SettingItem reset;
+            reset.caption = tr("subtitle.reset");
+            reset.info = [] { return std::string(); };
+            reset.run = [this, &s] {
+                if (s.subtitleStyle != substyle::defaults()) {
+                    s.subtitleStyle = substyle::defaults();
+                    save();
+                    list->reload();
+                    refreshPanel();
+                }
+                app.toast(tr("subtitle.reset_done"), ToastKind::Success);
+            };
+            reset.describe = [] { return tr("settings.subtitle_reset.desc"); };
+            reset.subtitlePreview = true;
+            items.push_back(reset);
         }
 
         void buildStorage(std::vector<SettingItem> &items) {
@@ -1017,13 +1321,6 @@ namespace {
             free.describe = [] { return tr("storage.available.desc"); };
             items.push_back(free);
 
-            SettingItem manage;
-            manage.caption = tr("storage.manage");
-            manage.info = [] { return tr("settings.open"); };
-            manage.run = [this] { app.push(screens::makeDownloads(app)); };
-            manage.describe = [] { return tr("storage.manage.desc"); };
-            items.push_back(manage);
-
             SettingItem deleteAll;
             deleteAll.caption = tr("storage.delete_completed");
             deleteAll.info = [this] { return i18n::count("storage.items", totals.completed); };
@@ -1044,6 +1341,32 @@ namespace {
             };
             deleteAll.describe = [] { return tr("storage.delete_completed.desc"); };
             items.push_back(deleteAll);
+
+            Settings &s = app.settings().get();
+            SettingItem retryDl;
+            retryDl.kind = Kind::Toggle;
+            retryDl.caption = tr("settings.retry_downloads");
+            retryDl.toggle = [&s] { return s.retryDownloads; };
+            retryDl.setToggle = [this, &s](bool on) {
+                s.retryDownloads = on;
+                app.downloads().setAutoRetry(on);
+                save();
+            };
+            retryDl.describe = [] { return tr("settings.retry_downloads.desc"); };
+            items.push_back(retryDl);
+
+            SettingItem resumeDl;
+            resumeDl.kind = Kind::Toggle;
+            resumeDl.caption = tr("settings.resume_downloads");
+            resumeDl.toggle = [&s] { return s.resumeDownloadsOnStart; };
+            resumeDl.setToggle = [this, &s](bool on) {
+                s.resumeDownloadsOnStart = on;
+                save();
+            };
+            resumeDl.describe = [] { return tr("settings.resume_downloads.desc"); };
+            items.push_back(resumeDl);
+
+            buildTorrents(items, s);
 
             SettingItem clearImages;
             clearImages.caption = tr("storage.clear_images");
@@ -1157,8 +1480,78 @@ namespace {
             return out;
         }
 
+        // ------------------------------------------------------------------ Advanced: technical or rarely changed
+        // settings, then what support needs (buildDiagnostics). Saved values keep their keys and defaults.
+        void buildAdvanced(std::vector<SettingItem> &items) {
+#ifdef PS4IPTV_CONSOLE_TEST
+            SettingItem consoleTest;
+            consoleTest.caption = tr("ctest.title");
+            consoleTest.info = [] { return tr("settings.open"); };
+            consoleTest.run = [this] { app.push(screens::makeConsoleTest(app)); };
+            consoleTest.describe = [] { return tr("ctest.desc"); };
+            items.push_back(consoleTest);
+#endif
+#ifdef PS4IPTV_ENGINEERING
+            SettingItem build;
+            build.caption = tr("diagnostics.build");
+            build.info = [] { return std::string(BUILD_CHECKPOINT_ID); };
+            build.describe = [] {
+                return tr("diagnostics.build.desc", {APP_VERSION, BUILD_CHECKPOINT_ID, BUILD_DATE, BUILD_TYPE});
+            };
+            items.push_back(build);
+#endif
+
+            Settings &s = app.settings().get();
+            SettingItem format;
+            format.kind = Kind::Choice;
+            format.caption = tr("settings.stream_format");
+            format.options = {tr("settings.stream_format.auto"), tr("settings.stream_format.ts"),
+                              tr("settings.stream_format.hls")};
+            format.choice = [&s] { return s.streamFormat == StreamFormat::Ts ? 1 : s.streamFormat == StreamFormat::Hls ? 2 : 0; };
+            format.setChoice = [this, &s](int i) {
+                s.streamFormat = i == 1 ? StreamFormat::Ts : i == 2 ? StreamFormat::Hls : StreamFormat::Auto;
+                save();
+            };
+            format.describe = [&s] {
+                return tr(s.streamFormat == StreamFormat::Ts ? "settings.stream_format.ts_desc"
+                          : s.streamFormat == StreamFormat::Hls ? "settings.stream_format.hls_desc"
+                                                                : "settings.stream_format.auto_desc");
+            };
+            items.push_back(format);
+
+            SettingItem retry;
+            retry.kind = Kind::Toggle;
+            retry.caption = tr("settings.retry_stall");
+            retry.toggle = [&s] { return s.retryOnStall; };
+            retry.setToggle = [this, &s](bool on) {
+                s.retryOnStall = on;
+                save();
+            };
+            retry.describe = [&s] { return tr(s.retryOnStall ? "settings.retry_stall.on_desc" : "settings.retry_stall.off_desc"); };
+            items.push_back(retry);
+
+            SettingItem tech;
+            tech.kind = Kind::Toggle;
+            tech.caption = tr("settings.tech_info");
+            tech.toggle = [&s] { return s.showTechnicalInfo; };
+            tech.setToggle = [this, &s](bool on) {
+                s.showTechnicalInfo = on;
+                save();
+            };
+            tech.describe = [] { return tr("settings.tech_info.desc"); };
+            items.push_back(tech);
+
+            buildDiagnostics(items);
+        }
+
         void buildDiagnostics(std::vector<SettingItem> &items) {
-            // the previous start and the crash guard (platform/startup_state.h); selecting it retries skipped parts
+            // the previous start and the crash guard (platform/startup_state.h); selecting it retries skipped parts.
+            // NG26: a consumer release shows it only while the guard holds something back (then it matters)
+#ifndef PS4IPTV_ENGINEERING
+            const bool guardHolds = !startup::tracker().verdict().skip.empty();
+#else
+            const bool guardHolds = true;
+#endif
             SettingItem startupCheck;
             startupCheck.caption = tr("diagnostics.startup");
             startupCheck.info = [] {
@@ -1200,36 +1593,67 @@ namespace {
                                                                       : startupParts(v.skip),
                                                        std::to_string(startup::SKIP_STARTS)});
             };
-            items.push_back(startupCheck);
+            if (guardHolds) {
+                items.push_back(startupCheck);
+            }
 
+#ifdef PS4IPTV_ENGINEERING   // NG26: the download engine's counters are for engineering builds
             SettingItem downloads;
             downloads.caption = tr("diagnostics.downloads");
             downloads.info = [] { return tr("settings.open"); };
             downloads.run = [this] { app.push(screens::makeDownloadDiagnostics(app)); };
             downloads.describe = [] { return tr("diagnostics.downloads.desc"); };
             items.push_back(downloads);
+#endif
 
-            SettingItem textTest;
-            textTest.caption = tr("diagnostics.text_test");
-            textTest.info = [] { return tr("settings.open"); };
-            textTest.run = [this] { app.push(screens::makeTextTest(app, false)); };
-            textTest.describe = [] { return tr("diagnostics.text_test.desc"); };
-            items.push_back(textTest);
-
-            SettingItem build;
-            build.caption = tr("diagnostics.build");
-            build.info = [] { return std::string(BUILD_GIT_HASH); };
-            build.describe = [] {
-                return tr("diagnostics.build.desc", {APP_VERSION, BUILD_GIT_HASH, BUILD_DATE, BUILD_TYPE});
+#if defined(PS4IPTV_HWDEC) && !defined(PS4IPTV_HWDEC_VALIDATED)   // the validated backend answers neither
+            // what the console's hardware decoder library offers (H.264, HEVC), without creating a decoder
+            SettingItem probe;
+            probe.caption = tr("diagnostics.hwdec_probe");
+            probe.info = [] { return std::string(); };
+            probe.run = [this] {
+                std::string result = hwdec::Broker::get().probe();
+                LOG_I("hwdec", "probe:\n%s", result.c_str());
+                hwdec::Status st = hwdec::Broker::get().status();
+                std::string text = result + "\n" + tr("diagnostics.hwdec_probe.sessions",
+                                                      {std::to_string(st.sessions), std::to_string(st.pictures),
+                                                       std::to_string(st.errors)});
+                app.push(screens::makeDialog(app, tr("diagnostics.hwdec_probe"), text, {tr("common.close")},
+                                             [](int) {}));
             };
-            items.push_back(build);
+            probe.describe = [] { return tr("diagnostics.hwdec_probe.desc"); };
+            items.push_back(probe);
+
+            // the decoder's native steps one at a time (HWDEC-1-DIAG1)
+            SettingItem decoderTest;
+            decoderTest.caption = tr("diagnostics.hwdec_test");
+            decoderTest.info = [] { return tr("settings.open"); };
+            decoderTest.run = [this] { app.push(screens::makeHwdecTest(app)); };
+            decoderTest.describe = [] { return tr("diagnostics.hwdec_test.desc"); };
+            items.push_back(decoderTest);
+#endif
+
+#if defined(PS4IPTV_HWDEC_VALIDATED) && defined(PS4IPTV_ENGINEERING)
+            SettingItem clips;
+            clips.caption = tr("diagnostics.test_clips");
+            clips.info = [] { return tr("settings.open"); };
+            clips.run = [this] { screens::showTestClips(app); };
+            clips.describe = [] { return tr("diagnostics.test_clips.desc"); };
+            items.push_back(clips);
+#endif
+            SettingItem copyLog;
+            copyLog.caption = tr("diagnostics.copy_log");
+            copyLog.info = [] { return std::string(); };
+            copyLog.run = [this] { exportDiagnostics(app); };
+            copyLog.describe = [] { return tr("diagnostics.copy_log.desc"); };
+            items.push_back(copyLog);
         }
 
         // ------------------------------------------------------------------ About
         void buildAbout(std::vector<SettingItem> &items) {
             SettingItem about;
             about.caption = tr("about.title");
-            about.info = [] { return std::string("v") + APP_VERSION; };
+            about.info = [] { return std::string("v") + APP_VERSION + "  \xC2\xB7  " + edition::name(); };   // i18n-exempt: version and edition
             about.run = [this] { app.push(screens::makeAbout(app)); };
             about.describe = [] { return tr("settings.about.desc"); };
             items.push_back(about);
@@ -1245,9 +1669,11 @@ namespace {
         ui::Label *categoryTitle = nullptr;
         ui::Label *panelTitle = nullptr;
         ui::Label *panelText = nullptr;
+        screens::SubtitlePreview *subPreview = nullptr;
         ui::HintBar *hints = nullptr;
         dl::Totals totals;
         int64_t freeBytes = -1;
+        int64_t torrentBytes = -1;   // NG27: the torrent cache (-1 until read)
         unsigned downloadsGen = 0;
         double lastStorage = 0;
     };
@@ -1256,14 +1682,15 @@ namespace {
     public:
         explicit AboutScreen(App &a) : Screen(a) {
             ui::background(this);
-            screens::header(this, tr("about.title"), tr("about.version", {APP_VERSION, BUILD_DATE, BUILD_GIT_HASH}));
+            screens::header(this, tr("about.title"), tr("about.version", {std::string(APP_VERSION) + " " + edition::name(),
+                                                                          BUILD_DATE, BUILD_CHECKPOINT_ID}), screens::Section::Settings);
             // the project names and licences are proper names, identical in every language
             // i18n-exempt-begin
             std::string text = tr("about.license") + "\n" + tr("about.no_content") + "\n\n" + tr("about.built_on") + "\n"
                                "pPlay (Cpasjuste) - GPL-3.0\n"
                                "libcross2d (Cpasjuste) - GPL-3.0\n"
-                               "mpv 0.34.1 + PS4 patches (PacBrew) - GPL-2.0-or-later\n"
-                               "FFmpeg 5.0 - LGPL-2.1-or-later / GPL\n"
+                               "mpv 0.34.1 + PS4 patches (PacBrew) and V7 patches - GPL-2.0-or-later\n"
+                               "FFmpeg 5.0 + V7 filters and patches - LGPL-3.0-or-later\n"
                                "SDL 2.0.18 PS4 port (PacBrew) - zlib\n"
                                "libass, FreeType, FriBidi, libpng, zlib, bzip2, Opus - ISC / FTL / LGPL / BSD / zlib\n"
                                "stb_image (Sean Barrett, via libcross2d) - public domain / MIT\n"
@@ -1289,13 +1716,14 @@ namespace {
         }
     };
 
+#ifdef PS4IPTV_ENGINEERING   // NG26: engineering builds only
     // Settings > Diagnostics > Download diagnostics: the download engine's measurements, refreshed 4 times a
     // second. 1 MB = 1,000,000 bytes here (comparable with the PC control measurement).
     class DownloadDiagnosticsScreen : public Screen {
     public:
         explicit DownloadDiagnosticsScreen(App &a) : Screen(a) {
             ui::background(this);
-            screens::header(this, tr("dldiag.title"), tr("dldiag.subtitle"));
+            screens::header(this, tr("dldiag.title"), tr("dldiag.subtitle"), screens::Section::Settings);
             heading = ui::label(this, "", theme::HEADING, theme::SAFE_X, 210, ui::Weight::SemiBold);
             heading->setMaxWidth(theme::SCREEN_W - 2 * theme::SAFE_X);
             names = ui::label(this, "", theme::LABEL, theme::SAFE_X, 290, ui::Weight::Regular, theme::textSecondary());
@@ -1412,12 +1840,15 @@ namespace {
         ui::Label *values;
         double lastUpdate = 0;
     };
+#endif
 }
 
 namespace screens {
+#ifdef PS4IPTV_ENGINEERING
     Screen *makeDownloadDiagnostics(App &app) {
         return new DownloadDiagnosticsScreen(app);
     }
+#endif
 
     Screen *makeSettings(App &app, SettingsPage page) {
         return new SettingsScreen(app, page);

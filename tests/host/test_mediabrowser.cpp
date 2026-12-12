@@ -283,3 +283,35 @@ TEST(mediabrowser_profiles_survive_older_builds) {
     CHECK(fourth.remove(jid) && fourth.save());
     CHECK(!fs::exists(fourth.mediaSidecarPath()));
 }
+
+TEST(mediabrowser_external_subtitles) {
+    // an item with: a Turkish SRT and an English forced ASS kept next to the video on the server, an embedded track
+    // (inside the file: mpv lists it itself), an external PGS image file (not text) and a stream without an index
+    const std::string details = R"({"Id":"it1","Name":"Film","MediaSources":[{"Id":"src9","MediaStreams":[
+        {"Type":"Video","Index":0,"Codec":"h264"},
+        {"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"tur","DisplayTitle":"Turkish - SUBRIP - External","IsExternal":true},
+        {"Type":"Subtitle","Index":3,"Codec":"ass","Language":"eng","IsForced":true,"IsHearingImpaired":true,"IsExternal":true},
+        {"Type":"Subtitle","Index":4,"Codec":"subrip","Language":"deu","IsExternal":false},
+        {"Type":"Subtitle","Index":5,"Codec":"PGSSUB","Language":"fra","IsExternal":true},
+        {"Type":"Subtitle","Codec":"webvtt","IsExternal":true}]}]})";
+    std::vector<mediabrowser::ExternalSubtitle> subs;
+    CHECK(mediabrowser::parseExternalSubtitles(details, BASE, "tok/en", subs));
+    CHECK_EQ(subs.size(), (size_t) 2);
+    if (subs.size() == 2) {
+        CHECK_EQ(subs[0].url, BASE + "/Videos/it1/src9/Subtitles/2/Stream.srt?api_key=tok%2Fen&ApiKey=tok%2Fen");
+        CHECK_EQ(subs[0].language, std::string("tur"));
+        CHECK_EQ(subs[0].format, std::string("srt"));
+        CHECK(!subs[0].forced && !subs[0].hearingImpaired);
+        CHECK_EQ(subs[1].format, std::string("ass"));
+        CHECK(subs[1].forced && subs[1].hearingImpaired);
+        CHECK(subs[1].url.find("/Subtitles/3/Stream.ass?") != std::string::npos);
+    }
+    // no media source id: the item id stands in; no sources / no streams: an empty list, not a failure
+    CHECK(mediabrowser::parseExternalSubtitles(
+            R"({"Id":"x","MediaSources":[{"MediaStreams":[{"Type":"Subtitle","Index":1,"Codec":"srt","IsExternal":true}]}]})",
+            BASE, "t", subs));
+    CHECK(subs.size() == 1 && subs[0].url.find("/Videos/x/x/Subtitles/1/Stream.srt") != std::string::npos);
+    CHECK(mediabrowser::parseExternalSubtitles(R"({"Id":"x"})", BASE, "t", subs) && subs.empty());
+    CHECK(!mediabrowser::parseExternalSubtitles("not json", BASE, "t", subs));
+    CHECK(!mediabrowser::parseExternalSubtitles(R"({"Name":"no id"})", BASE, "t", subs));
+}

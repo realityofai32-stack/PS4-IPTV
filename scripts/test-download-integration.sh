@@ -11,7 +11,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-out="$repo/build/host-tests-linux"
+out="${V7_TEST_OUT:-$repo/build/host-tests-linux}"
 inc="$out/curl-include"
 mkdir -p "$out" "$inc"
 ln -sfn "$repo/toolchain/pacbrew/opt/pacbrew/ps4/openorbis/usr/include/curl" "$inc/curl"
@@ -25,9 +25,9 @@ s="$repo/src"
 h="$repo/tests/host"
 "$cxx" "${flags[@]}" -o "$out/download_it" "$h/test_main.cpp" "$h/download_it.cpp" \
     "$s/downloads/curl_transport.cpp" "$s/downloads/download_manager.cpp" "$s/downloads/download_model.cpp" \
-    "$s/downloads/part_file.cpp" "$s/platform/fs.cpp" "$s/platform/log.cpp" "$s/platform/redact.cpp" \
-    "$s/core/json.cpp" "$s/core/utf8.cpp" "$s/i18n/i18n.cpp" "$s/i18n/strings_en.cpp" "$s/i18n/strings_tr.cpp" \
-    "$libcurl"
+    "$s/downloads/part_file.cpp" "$s/downloads/season_plan.cpp" "$s/platform/fs.cpp" "$s/platform/log.cpp" "$s/platform/redact.cpp" \
+    "$s/platform/clock.cpp" "$s/core/json.cpp" "$s/core/utf8.cpp" "$s/i18n/i18n.cpp" "$s/i18n/strings_en.cpp" \
+    "$s/i18n/strings_tr.cpp" "$libcurl"
 "$cxx" "${flags[@]}" -o "$out/m3u_it" "$h/test_main.cpp" "$h/m3u_it.cpp" "$s/app/m3u_service.cpp" "$s/network/http.cpp" "$s/network/http_policy.cpp" \
     "$s/network/jobs.cpp" "$s/iptv/m3u.cpp" "$s/iptv/catalog.cpp" "$s/iptv/search_index.cpp" "$s/iptv/xtream.cpp" \
     "$s/storage/catalog_cache.cpp" "$s/platform/fs.cpp" "$s/platform/log.cpp" "$s/platform/redact.cpp" \
@@ -49,7 +49,11 @@ libz="$(ls /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib64/libz.so.1 /usr/lib/lib
     "$s/core/hash.cpp" "$s/i18n/i18n.cpp" "$s/i18n/strings_en.cpp" "$s/i18n/strings_tr.cpp" "$libcurl" "$libz"
 
 "$cxx" "${flags[@]}" -o "$out/mediaserver_it" "$h/test_main.cpp" "$h/mediaserver_it.cpp" "$h/stremio_it.cpp" \
-    "$s/app/mediabrowser_service.cpp" "$s/iptv/mediabrowser.cpp" "$s/app/stremio_service.cpp" "$s/iptv/stremio.cpp" \
+    "$h/stremio_account_it.cpp" "$s/app/stremio_account.cpp" "$s/app/stremio_hub.cpp" "$s/iptv/stremio_api.cpp" \
+    "$s/storage/profile_store.cpp" "$s/storage/library_store.cpp" "$s/core/hash.cpp" "$s/platform/thread_id.cpp" \
+    "$s/app/mediabrowser_service.cpp" "$s/iptv/mediabrowser.cpp" "$s/app/stremio_service.cpp" "$s/iptv/stremio.cpp" "$s/iptv/stream_facts.cpp" "$s/iptv/archive_org.cpp" "$s/app/stream_choice.cpp" "$s/torrent/magnet.cpp" \
+    "$s/app/subtitle_fetch.cpp" "$s/player/external_subtitles.cpp" "$s/player/subtitle_text.cpp" "$s/player/subtitle_files.cpp" "$s/player/tracks.cpp" \
+    "$s/iptv/stream_quality.cpp" \
     "$s/iptv/m3u.cpp" "$s/iptv/xtream.cpp" "$s/iptv/catalog.cpp" \
     "$s/iptv/search_index.cpp" "$s/network/http.cpp" "$s/network/http_policy.cpp" "$s/network/jobs.cpp" \
     "$s/storage/catalog_cache.cpp" "$s/platform/fs.cpp" "$s/platform/log.cpp" "$s/platform/redact.cpp" \
@@ -61,10 +65,11 @@ libz="$(ls /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib64/libz.so.1 /usr/lib/lib
     "$s/app/xtream_service.cpp" "$s/app/m3u_service.cpp" "$s/app/xmltv_service.cpp" "$s/app/stalker_service.cpp" \
     "$s/app/mediabrowser_service.cpp" "$s/app/stremio_service.cpp" "$s/iptv/xtream.cpp" "$s/iptv/m3u.cpp" \
     "$s/iptv/catalog.cpp" "$s/iptv/search_index.cpp" "$s/iptv/stalker.cpp" "$s/iptv/xmltv.cpp" "$s/iptv/epg.cpp" \
-    "$s/iptv/mediabrowser.cpp" "$s/iptv/stremio.cpp" "$s/network/http.cpp" "$s/network/http_policy.cpp" \
+    "$s/iptv/mediabrowser.cpp" "$s/iptv/stremio.cpp" "$s/iptv/stream_facts.cpp" "$s/iptv/archive_org.cpp" "$s/app/stream_choice.cpp" "$s/torrent/magnet.cpp" "$s/network/http.cpp" "$s/network/http_policy.cpp" \
     "$s/network/jobs.cpp" "$s/network/gunzip.cpp" "$s/storage/catalog_cache.cpp" "$s/platform/fs.cpp" \
     "$s/platform/log.cpp" "$s/platform/redact.cpp" "$s/platform/clock.cpp" "$s/core/json.cpp" "$s/core/utf8.cpp" \
-    "$s/core/url.cpp" "$s/core/hash.cpp" "$s/player/protocols.cpp" "$s/i18n/i18n.cpp" "$s/i18n/strings_en.cpp" \
+    "$s/core/url.cpp" "$s/core/hash.cpp" "$s/player/protocols.cpp" "$s/player/tracks.cpp" "$s/iptv/stream_quality.cpp" \
+    "$s/i18n/i18n.cpp" "$s/i18n/strings_en.cpp" \
     "$s/i18n/strings_tr.cpp" "$libcurl" "$libz"
 
 portfile="$out/download-test-server.port"

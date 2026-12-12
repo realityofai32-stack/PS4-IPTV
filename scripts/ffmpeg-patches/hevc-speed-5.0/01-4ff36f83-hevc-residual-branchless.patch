@@ -1,0 +1,124 @@
+FFmpeg 4ff36f83eb5c644de7a694ffe8060b19d63b0c4f "lavc/hevcdec: remove data dependent branches from residual decoding"
+(Charly Morgand-Poyac, FFmpeg master 2026-07-05), backported to FFmpeg 5.0's hevc_cabac.c: same changes; 5.0 still
+computes x_c/y_c in the significance loop and passes HEVCContext. Bit-exact: 227 FATE HEVC conformance samples and
+17 films decode to the same frame MD5s (docs/ng28fix1r-4k/).
+
+--- a/libavcodec/hevc_cabac.c
++++ b/libavcodec/hevc_cabac.c
+@@ -1280,6 +1280,7 @@
+             };
+             const uint8_t *ctx_idx_map_p;
+             int scf_offset = 0;
++            int nb0;
+             if (s->ps.sps->transform_skip_context_enabled_flag &&
+                 (transform_skip_flag || lc->cu.cu_transquant_bypass_flag)) {
+                 ctx_idx_map_p = (uint8_t*) &ctx_idx_map[4 * 16];
+@@ -1311,15 +1312,18 @@
+                     }
+                 }
+             }
++            // the flag is a fresh bin: store always, advance conditionally
++            nb0 = nb_significant_coeff_flag;
+             for (n = n_end; n > 0; n--) {
++                int sig;
+                 x_c = scan_x_off[n];
+                 y_c = scan_y_off[n];
+-                if (significant_coeff_flag_decode(s, x_c, y_c, scf_offset, ctx_idx_map_p)) {
+-                    significant_coeff_flag_idx[nb_significant_coeff_flag] = n;
+-                    nb_significant_coeff_flag++;
+-                    implicit_non_zero_coeff = 0;
+-                }
++                sig = significant_coeff_flag_decode(s, x_c, y_c, scf_offset, ctx_idx_map_p);
++                significant_coeff_flag_idx[nb_significant_coeff_flag] = n;
++                nb_significant_coeff_flag += sig;
+             }
++            if (nb_significant_coeff_flag != nb0)
++                implicit_non_zero_coeff = 0;
+             if (implicit_non_zero_coeff == 0) {
+                 if (s->ps.sps->transform_skip_context_enabled_flag &&
+                     (transform_skip_flag || lc->cu.cu_transquant_bypass_flag)) {
+@@ -1338,10 +1342,9 @@
+                         scf_offset = 2 + scf_offset;
+                     }
+                 }
+-                if (significant_coeff_flag_decode_0(s, c_idx, scf_offset) == 1) {
+-                    significant_coeff_flag_idx[nb_significant_coeff_flag] = 0;
+-                    nb_significant_coeff_flag++;
+-                }
++                significant_coeff_flag_idx[nb_significant_coeff_flag] = 0;
++                nb_significant_coeff_flag +=
++                    significant_coeff_flag_decode_0(s, c_idx, scf_offset);
+             } else {
+                 significant_coeff_flag_idx[nb_significant_coeff_flag] = 0;
+                 nb_significant_coeff_flag++;
+@@ -1361,6 +1364,7 @@
+             int sum_abs = 0;
+             int sign_hidden;
+             int sb_type;
++            int gt1_mask = 0;
+ 
+ 
+             // initialize first elem of coeff_bas_level_greater1_flag
+@@ -1379,18 +1383,16 @@
+             greater1_ctx = 1;
+             last_nz_pos_in_cg = significant_coeff_flag_idx[0];
+ 
++            // fresh bins: branchless context update, first set index from the mask
+             for (m = 0; m < (n_end > 8 ? 8 : n_end); m++) {
+-                int inc = (ctx_set << 2) + greater1_ctx;
+-                coeff_abs_level_greater1_flag[m] =
+-                    coeff_abs_level_greater1_flag_decode(s, c_idx, inc);
+-                if (coeff_abs_level_greater1_flag[m]) {
+-                    greater1_ctx = 0;
+-                    if (first_greater1_coeff_idx == -1)
+-                        first_greater1_coeff_idx = m;
+-                } else if (greater1_ctx > 0 && greater1_ctx < 3) {
+-                    greater1_ctx++;
+-                }
++                int inc  = (ctx_set << 2) + greater1_ctx;
++                int flag = coeff_abs_level_greater1_flag_decode(s, c_idx, inc);
++                coeff_abs_level_greater1_flag[m] = flag;
++                gt1_mask |= flag << m;
++                greater1_ctx = (greater1_ctx + (greater1_ctx - 1U < 2)) & (flag - 1);
+             }
++            if (gt1_mask)
++                first_greater1_coeff_idx = ff_ctz(gt1_mask);
+             first_nz_pos_in_cg = significant_coeff_flag_idx[n_end - 1];
+ 
+             if (lc->cu.cu_transquant_bypass_flag ||
+@@ -1412,6 +1414,8 @@
+             }
+ 
+             for (m = 0; m < n_end; m++) {
++                int64_t sign;
++
+                 n = significant_coeff_flag_idx[m];
+                 GET_COORD(offset, n);
+                 if (m < 8) {
+@@ -1453,8 +1457,9 @@
+                     if (n == first_nz_pos_in_cg && (sum_abs&1))
+                         trans_coeff_level = -trans_coeff_level;
+                 }
+-                if (coeff_sign_flag >> 15)
+-                    trans_coeff_level = -trans_coeff_level;
++                // equiprobable sign: apply it branchless
++                sign = -(int64_t)(coeff_sign_flag >> 15);
++                trans_coeff_level = (trans_coeff_level ^ sign) - sign;
+                 coeff_sign_flag <<= 1;
+                 if(!lc->cu.cu_transquant_bypass_flag) {
+                     if (s->ps.sps->scaling_list_enable_flag && !(transform_skip_flag && log2_trafo_size > 2)) {
+@@ -1471,13 +1476,7 @@
+                         }
+                     }
+                     trans_coeff_level = (trans_coeff_level * (int64_t)scale * (int64_t)scale_m + add) >> shift;
+-                    if(trans_coeff_level < 0) {
+-                        if((~trans_coeff_level) & 0xFffffffffff8000)
+-                            trans_coeff_level = -32768;
+-                    } else {
+-                        if(trans_coeff_level & 0xffffffffffff8000)
+-                            trans_coeff_level = 32767;
+-                    }
++                    trans_coeff_level = FFMAX(FFMIN(trans_coeff_level, 32767), -32768);
+                 }
+                 coeffs[y_c * trafo_size + x_c] = trans_coeff_level;
+             }

@@ -1,0 +1,72 @@
+name movies
+wait 6
+press up 1
+press right 3
+press x 1
+wait 4
+check down
+check up
+check right
+check right
+check down
+check left
+press x 1
+wait 3
+name movie details (3 buttons)
+check right
+check right
+check left
+name download dialog of a series
+press o 1
+wait 1
+press o 2
+wait 1
+press up 2
+press right 1
+press x 1
+wait 4
+press right 1
+wait 0.6
+press x 1
+wait 3
+name series details
+check right
+check right
+name season dialog
+press x 1
+wait 1
+check right
+check left
+check right
+press x 1
+wait 2
+name season menu
+press x 1
+wait 1
+check down
+check down
+press x 1
+wait 2
+name downloads
+check down
+check down
+check up
+name downloads selection
+check triangle
+check x
+check down
+check x
+check square
+check square
+check x
+press options 1
+wait 1
+check down
+press x 1
+wait 1
+name batch dialog
+check right
+check left
+press o 1
+wait 1
+check o

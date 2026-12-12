@@ -1,0 +1,231 @@
+--- a/sub/sd_lavc.c
++++ b/sub/sd_lavc.c
+@@ -37,6 +37,23 @@
+ #include "sd.h"
+ #include "dec_sub.h"
+ 
++// V7 Player (NG19, PS4): picture subtitles drawn as libass-format parts. The console's libmpv renders with
++// precompiled shaders only, and the RGBA OSD shader is not among them; libass parts (one colour x an 8-bit coverage
++// mask) are. When the player links v7_sub_layers_plan() (V7's src/player/subtitle_layers.cpp), every subtitle picture
++// is also converted into such layers and those are returned instead of the RGBA parts. Without it (a weak symbol
++// left NULL) nothing changes. The struct must match subtitle_layers.h; the function checks its size.
++#include <stddef.h>
++#define V7_SUB_LAYERS_MAX 6
++struct v7_sub_layer_plan {
++    int count;
++    uint32_t color[V7_SUB_LAYERS_MAX];
++    uint8_t mask[V7_SUB_LAYERS_MAX][256];
++};
++int v7_sub_layers_plan(const uint32_t *palette, int nb_colors, const uint8_t *pixels,
++                       int w, int h, int stride, int gray,
++                       struct v7_sub_layer_plan *plan, size_t plan_size)
++    __attribute__((weak));
++
+ #define MAX_QUEUE 4
+ 
+ struct sub {
+@@ -50,6 +67,12 @@
+     double pts;
+     double endpts;
+     int64_t id;
++    // V7: the picture as libass-format layers (layered: use these; num_layers 0 = nothing visible)
++    bool layered;
++    struct sub_bitmap *layers;
++    int num_layers;
++    struct mp_image *layer_data;
++    int layer_bound_w, layer_bound_h;
+ };
+ 
+ struct seekpoint {
+@@ -71,6 +94,7 @@
+     struct seekpoint *seekpoints;
+     int num_seekpoints;
+     struct bitmap_packer *packer;
++    struct bitmap_packer *layer_packer; // V7
+ };
+ 
+ static int init(struct sd *sd)
+@@ -119,6 +143,8 @@
+ static void clear_sub(struct sub *sub)
+ {
+     sub->count = 0;
++    sub->layered = false;
++    sub->num_layers = 0;
+     sub->pts = MP_NOPTS_VALUE;
+     sub->endpts = MP_NOPTS_VALUE;
+     if (sub->valid)
+@@ -136,6 +162,8 @@
+     // clear only some fields; the memory allocs can be reused
+     priv->subs[0].valid = false;
+     priv->subs[0].count = 0;
++    priv->subs[0].layered = false;
++    priv->subs[0].num_layers = 0;
+     priv->subs[0].src_w = 0;
+     priv->subs[0].src_h = 0;
+     priv->subs[0].id = priv->new_id++;
+@@ -289,6 +317,121 @@
+     }
+ }
+ 
++// V7: the same rects as read_sub_bitmaps(), as libass-format layers packed into an IMGFMT_Y8 image.
++// On any failure sub->layered stays false and the RGBA parts are used as before.
++static void read_sub_layers(struct sd *sd, struct sub *sub)
++{
++    struct mp_subtitle_opts *opts = sd->opts;
++    struct sd_lavc_priv *priv = sd->priv;
++    AVSubtitle *avsub = &sub->avsub;
++
++    sub->layered = false;
++    sub->num_layers = 0;
++    if (!v7_sub_layers_plan || !sub->count || opts->sub_gauss != 0.0f)
++        return;
++
++    struct v7_sub_layer_plan *plans =
++        talloc_array(NULL, struct v7_sub_layer_plan, avsub->num_rects);
++    struct AVSubtitleRect **rects =
++        talloc_array(NULL, struct AVSubtitleRect *, avsub->num_rects);
++    int num_rects = 0, total = 0;
++
++    for (int i = 0; i < avsub->num_rects; i++) {
++        struct AVSubtitleRect *r = avsub->rects[i];
++        if (r->type != SUBTITLE_BITMAP)
++            continue;
++        if (!(r->flags & AV_SUBTITLE_FLAG_FORCED) && opts->forced_subs_only_current)
++            continue;
++        if (r->w <= 0 || r->h <= 0)
++            continue;
++        if (r->nb_colors <= 0 || r->nb_colors > 256)
++            goto done;
++        uint32_t pal[256] = {0};
++        memcpy(pal, r->data[1], r->nb_colors * 4);
++        struct v7_sub_layer_plan *plan = &plans[num_rects];
++        if (!v7_sub_layers_plan(pal, r->nb_colors, r->data[0], r->w, r->h,
++                                r->linesize[0], opts->sub_gray, plan, sizeof(*plan)))
++            goto done;
++        if (plan->count < 0 || plan->count > V7_SUB_LAYERS_MAX)
++            goto done;
++        rects[num_rects++] = r;
++        total += plan->count;
++    }
++
++    if (!total) {
++        sub->layered = true; // nothing visible
++        goto done;
++    }
++
++    if (!priv->layer_packer)
++        priv->layer_packer = talloc_zero(priv, struct bitmap_packer);
++    struct bitmap_packer *packer = priv->layer_packer;
++    packer_set_size(packer, total);
++    packer->padding = 1; // bilinear scaling reads one pixel around each part
++    int n = 0;
++    for (int j = 0; j < num_rects; j++) {
++        for (int l = 0; l < plans[j].count; l++)
++            packer->in[n++] = (struct pos){rects[j]->w, rects[j]->h};
++    }
++    packer->count = total;
++    if (packer_pack(packer) < 0) {
++        MP_ERR(sd, "Unable to pack subtitle layers.\n");
++        goto done;
++    }
++
++    struct pos bb[2];
++    packer_get_bb(packer, bb);
++    if (!sub->layer_data || sub->layer_data->w < packer->w ||
++        sub->layer_data->h < packer->h)
++    {
++        talloc_free(sub->layer_data);
++        sub->layer_data = mp_image_alloc(IMGFMT_Y8, packer->w, packer->h);
++        if (!sub->layer_data)
++            goto done;
++        talloc_steal(priv, sub->layer_data);
++    }
++    if (!mp_image_make_writeable(sub->layer_data))
++        goto done;
++
++    struct mp_image *img = sub->layer_data;
++    for (int y = 0; y < MPMIN(img->h, bb[1].y + packer->padding); y++)
++        memset(img->planes[0] + y * img->stride[0], 0,
++               MPMIN(img->w, bb[1].x + packer->padding));
++
++    MP_TARRAY_GROW(priv, sub->layers, total);
++    n = 0;
++    for (int j = 0; j < num_rects; j++) {
++        struct AVSubtitleRect *r = rects[j];
++        for (int l = 0; l < plans[j].count; l++) {
++            struct pos pos = packer->result[n];
++            struct sub_bitmap *b = &sub->layers[n];
++            *b = (struct sub_bitmap){
++                .w = r->w, .h = r->h, .x = r->x, .y = r->y,
++                .src_x = pos.x, .src_y = pos.y,
++                .stride = img->stride[0],
++                .bitmap = img->planes[0] + pos.y * img->stride[0] + pos.x,
++            };
++            b->libass.color = plans[j].color[l];
++            const uint8_t *lut = plans[j].mask[l];
++            for (int y = 0; y < r->h; y++) {
++                const uint8_t *in = r->data[0] + y * r->linesize[0];
++                uint8_t *out = (uint8_t *)b->bitmap + y * b->stride;
++                for (int x = 0; x < r->w; x++)
++                    out[x] = lut[in[x]];
++            }
++            n++;
++        }
++    }
++    sub->num_layers = total;
++    sub->layer_bound_w = bb[1].x;
++    sub->layer_bound_h = bb[1].y;
++    sub->layered = true;
++
++done:
++    talloc_free(plans);
++    talloc_free(rects);
++}
++
+ static void decode(struct sd *sd, struct demux_packet *packet)
+ {
+     struct mp_subtitle_opts *opts = sd->opts;
+@@ -371,6 +514,7 @@
+     current->avsub = sub;
+ 
+     read_sub_bitmaps(sd, current);
++    read_sub_layers(sd, current); // V7
+ 
+     if (pts != MP_NOPTS_VALUE) {
+         for (int n = 0; n < priv->num_seekpoints; n++) {
+@@ -420,20 +564,27 @@
+     if (!current)
+         return NULL;
+ 
+-    MP_TARRAY_GROW(priv, priv->outbitmaps, current->count);
+-    for (int n = 0; n < current->count; n++)
+-        priv->outbitmaps[n] = current->inbitmaps[n];
++    // V7: the libass-format layers when the picture has them
++    bool layered = current->layered;
++    if (layered && !current->num_layers)
++        return NULL;
++    int count = layered ? current->num_layers : current->count;
++    struct sub_bitmap *parts = layered ? current->layers : current->inbitmaps;
++
++    MP_TARRAY_GROW(priv, priv->outbitmaps, count);
++    for (int n = 0; n < count; n++)
++        priv->outbitmaps[n] = parts[n];
+ 
+     struct sub_bitmaps *res = &(struct sub_bitmaps){0};
+     res->parts = priv->outbitmaps;
+-    res->num_parts = current->count;
++    res->num_parts = count;
+     if (priv->displayed_id != current->id)
+         res->change_id++;
+     priv->displayed_id = current->id;
+-    res->packed = current->data;
+-    res->packed_w = current->bound_w;
+-    res->packed_h = current->bound_h;
+-    res->format = SUBBITMAP_RGBA;
++    res->packed = layered ? current->layer_data : current->data;
++    res->packed_w = layered ? current->layer_bound_w : current->bound_w;
++    res->packed_h = layered ? current->layer_bound_h : current->bound_h;
++    res->format = layered ? SUBBITMAP_LIBASS : SUBBITMAP_RGBA;
+ 
+     double video_par = 0;
+     if (priv->avctx->codec_id == AV_CODEC_ID_DVD_SUBTITLE &&

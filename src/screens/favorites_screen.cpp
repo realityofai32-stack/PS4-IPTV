@@ -13,7 +13,7 @@ namespace {
     // tabs like Downloads, posters like the catalogs (8 columns at the full content width, two rows)
     namespace C = layout::catalog;
     const float TABS_Y = layout::downloads::TABS_Y;
-    const float TOP = 206;
+    const float TOP = 278;   // under the tabs
     const float CONTENT_H = layout::CONTENT_BOTTOM - TOP;
     const int GRID_COLUMNS = 8;
     const char *TAB_KEYS[] = {"favorites.tab_channels", "home.movies", "home.series"};
@@ -24,7 +24,7 @@ namespace {
             tabs = app.session().profile.isPlaylist() ? 1 : 3;
             liveGen = app.session().liveGeneration;
             ui::background(this);
-            screens::header(this, tr("home.favorites"));
+            screens::header(this, tr("home.favorites"), "", screens::Section::Favorites);
             tabLayer = new RectangleShape(FloatRect(theme::SAFE_X, TABS_Y, 1200, layout::downloads::TAB_H));
             tabLayer->setFillColor(theme::none());
             add(tabLayer);
@@ -277,7 +277,7 @@ namespace {
                 tabLayer->remove(c);
                 delete c;
             }
-            float x = 0;
+            float x = -ui::Chip::PAD;   // the first tab's text starts at the margin
             for (int t = 0; t < tabs; t++) {
                 auto *chip = new ui::Chip(tr(TAB_KEYS[t]) + "  " + std::to_string(counts[t]), x, 0, 0,
                                           layout::downloads::TAB_H);
@@ -352,9 +352,11 @@ namespace {
             } else {
                 int i = vodItems[(size_t) grid->selected()];
                 if (tab == 1) {
-                    app.library().toggleFavorite(ContentType::Movie, app.vod().movies().items()[(size_t) i].streamId);
+                    const std::string id = app.vod().movies().items()[(size_t) i].streamId;
+                    app.favoriteChanged(ContentType::Movie, id, app.library().toggleFavorite(ContentType::Movie, id));
                 } else {
-                    app.library().toggleFavorite(ContentType::Series, app.vod().series().items()[(size_t) i].seriesId);
+                    const std::string id = app.vod().series().items()[(size_t) i].seriesId;
+                    app.favoriteChanged(ContentType::Series, id, app.library().toggleFavorite(ContentType::Series, id));
                 }
             }
             app.saveLibrary();

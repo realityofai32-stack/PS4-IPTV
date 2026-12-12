@@ -49,6 +49,29 @@ namespace dl {
         std::string password;
     };
 
+    // NG27: a torrent download's transfer (the app's torrent engine, injected: this module stays free of it). It runs
+    // on the worker thread until the file is complete, `cancel` is set (pause, playback, cancel, exit) or it gives up;
+    // complete, it leaves the finished file at partPath (renamed out of the torrent's folder, which is then removed).
+    struct TorrentJob {
+        Item item;
+        std::string partPath;
+        std::shared_ptr<std::atomic<bool>> cancel;
+        std::function<void(int64_t done, int64_t total, double bytesPerSecond)> progress;
+    };
+
+    struct TorrentResult {
+        enum class End {
+            Completed,
+            Stopped,    // cancel was set: what was downloaded stays in the torrent's folder (resumed later)
+            Retry,      // problem: NoPeers / Network / NoSpace (later, with backoff)
+            Fail        // problem: TorrentInvalid / Storage / NoSpace
+        };
+        End end = End::Fail;
+        Problem problem = Problem::None;
+        int64_t done = 0;      // bytes of the file there
+        int64_t total = -1;    // the file's size (-1 before the torrent's details are known)
+    };
+
     struct ManagerConfig {
         std::string root;                                   // the downloads directory ("<data>/downloads/")
         Transport *transport = nullptr;
@@ -64,6 +87,9 @@ namespace dl {
         int receiveBuffer = 1024 * 1024;                    // socket SO_RCVBUF per transfer (0 = system default)
         long transferBuffer = 256 * 1024;                   // libcurl CURLOPT_BUFFERSIZE
         bool probeLargeFiles = false;                       // PS4: check the >4 GiB support once
+        // NG27: torrent downloads (Item::torrent); without these they fail (Storage)
+        std::function<TorrentResult(const TorrentJob &)> torrentTransfer;
+        std::function<void(const Item &)> torrentDiscard;   // cancelled / deleted: its torrent folder goes
     };
 
     struct Totals {
@@ -163,8 +189,24 @@ namespace dl {
         void confirmRestart(const std::string &key);
 
         // stops the transfer, deletes the partial file and forgets the item (never touches progress /
-        // favorites / history)
+        // favorites / history). A download that is completed, or completes before the transfer could stop, is kept:
+        // only remove() deletes finished media.
         void cancel(const std::string &key);
+
+        // The same for several downloads: one step under the lock (nothing of the selection starts in between) and
+        // one manifest write. What changed meanwhile is respected: each item's state now decides, not the state it
+        // had when it was selected. Keys that are gone are ignored.
+        struct Batch {
+            int changed = 0;
+            int completed = 0;        // finished meanwhile (or before): left alone
+            int restartNeeded = 0;    // resumeAll: would have to start from 0, the user decides per item
+        };
+
+        Batch cancelAll(const std::vector<std::string> &keys);
+
+        Batch pauseAll(const std::vector<std::string> &keys);    // queued, downloading and waiting ones
+
+        Batch resumeAll(const std::vector<std::string> &keys);   // paused, failed and waiting ones are queued again
 
         // deletes a download in any state: media file, partial file and manifest entry
         bool remove(const std::string &key, std::string *error = nullptr);
@@ -177,13 +219,20 @@ namespace dl {
         void shutdown();
 
     private:
+        // why the active transfer is asked to stop, weakest first: a later, weaker request never replaces a stronger
+        // one that is still waiting for the transfer to stop (a video starting must not undo a cancel or a pause)
         enum class StopReason {
             None,
+            Suspend,      // a video plays: queued again
+            Shutdown,     // app exit: recovered at the next start
             Pause,
-            Cancel,
-            Suspend,
-            Shutdown
+            Cancel,       // forgotten, unless it completed first
+            Remove        // deleted even if it completed first
         };
+
+        void requestStopLocked(StopReason reason);
+
+        bool resumeLocked(Item &item);   // false: nothing to resume (or only with the user's confirmation)
 
         struct Active;
 

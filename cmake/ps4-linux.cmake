@@ -111,9 +111,15 @@ set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT} -I${OPENORBIS}/include/c++/v1")
 set(CMAKE_C_STANDARD_LIBRARIES "-lkernel -lc -lclang_rt.builtins-x86_64 -lSceLibcInternal")
 set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_C_STANDARD_LIBRARIES} -lc++")
 
+include("${CMAKE_CURRENT_LIST_DIR}/ps4-linker-data.cmake")
+ps4_linker_script("${OPENORBIS}/link.x" PS4_LINK_SCRIPT)
+if (DEFINED CMAKE_EXE_LINKER_FLAGS)
+    string(REPLACE "--script ${OPENORBIS}/link.x" "--script \"${PS4_LINK_SCRIPT}\""
+           CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+endif ()
 set(CMAKE_EXE_LINKER_FLAGS_INIT
   "-m elf_x86_64 -pie --eh-frame-hdr \
-   --script ${OPENORBIS}/link.x \
+   --script \"${PS4_LINK_SCRIPT}\" \
    -L${OPENORBIS}/lib -L${OPENORBIS}/usr/lib")
 
 # crt1.o may be already added to LDFLAGS from "ps4vars.sh", so remove LDFLAGS env (todo: find a better way...)
@@ -151,16 +157,17 @@ set(ENV{PKG_CONFIG_LIBDIR} "${OPENORBIS}/usr/lib/pkgconfig")
 set(ENV{PKG_CONFIG_SYSROOT_DIR} "${PS4_PACBREW_SYSROOT}")
 
 function(add_self project)
+    set_property(TARGET "${project}" APPEND PROPERTY LINK_DEPENDS "${PS4_LINK_SCRIPT}")
     set(AUTH_INFO "000000000000000000000000001C004000FF000000000080000000000000000000000000000000000000008000400040000000000000008000000000000000080040FFFF000000F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")
     add_custom_command(
-            OUTPUT "${project}.self"
+            OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/eboot.bin" "${CMAKE_CURRENT_BINARY_DIR}/${project}.oelf"
             COMMAND ${CMAKE_COMMAND} -E env "OO_PS4_TOOLCHAIN=${OPENORBIS}" "${PS4_HOST_BIN}/create-fself" "-in=${project}" "-out=${project}.oelf" "--eboot" "eboot.bin" "--paid" "0x3800000000000035" "--authinfo" "${AUTH_INFO}"
             VERBATIM
-            DEPENDS "${project}"
+            DEPENDS "${project}" "${PS4_HOST_BIN}/create-fself"
     )
     add_custom_target(
             "${project}_self" ALL
-            DEPENDS "${project}.self"
+            DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/eboot.bin" "${CMAKE_CURRENT_BINARY_DIR}/${project}.oelf"
     )
 endfunction()
 
@@ -200,8 +207,17 @@ function(add_pkg project pkgdir title-id title version)
     set(PKGTOOL "${PS4_HOST_BIN}/PkgTool.Core" CACHE STRING "PKGTOOL" FORCE)
     set(DOTFIX "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1" "DOTNET_ROLL_FORWARD=Major" "LD_LIBRARY_PATH=${PS4_OPENSSL11_LIB}")
 
+    # Applications can declare the source assets of a generated staging tree.
+    # Standalone diagnostics stage their files at configure time.
+    if(NOT DEFINED PKG_INPUTS)
+        file(GLOB_RECURSE PKG_INPUTS LIST_DIRECTORIES false "${pkgdir}/*")
+        list(FILTER PKG_INPUTS EXCLUDE REGEX "(/eboot[.]bin|/param[.]sfo|[.]gp4)$")
+    endif()
+    set(package "${CMAKE_CURRENT_BINARY_DIR}/${PKG_OUT_NAME}")
+    set(evidence "${CMAKE_CURRENT_BINARY_DIR}/package-metadata")
     add_custom_command(
-            OUTPUT "${project}.pkg"
+            OUTPUT "${package}" "${evidence}/param.sfo" "${evidence}/${project}.gp4"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${evidence}"
             # copy required files to binary directory
             COMMAND ${CMAKE_COMMAND} -E copy eboot.bin ${pkgdir}/eboot.bin
             # generate sfo
@@ -220,16 +236,19 @@ function(add_pkg project pkgdir title-id title version)
             # generate gp4 file
             COMMAND "${PS4_HOST_BIN}/create-gp4" -out ${pkgdir}/${project}.gp4 --content-id "${content_id}" --path "${pkgdir}"
             # generate pkg
-            COMMAND ${CMAKE_COMMAND} -E env ${DOTFIX} ${PKGTOOL} pkg_build ${pkgdir}/${project}.gp4 ${CMAKE_BINARY_DIR}
+            COMMAND ${CMAKE_COMMAND} -E env ${DOTFIX} ${PKGTOOL} pkg_build ${pkgdir}/${project}.gp4 ${evidence}
+            COMMAND ${CMAKE_COMMAND} -E copy "${pkgdir}/sce_sys/param.sfo" "${evidence}/param.sfo"
+            COMMAND ${CMAKE_COMMAND} -E copy "${pkgdir}/${project}.gp4" "${evidence}/${project}.gp4"
+            COMMAND ${CMAKE_COMMAND} -E rename "${evidence}/${PKG_OUT_NAME}" "${package}"
             # cleanup
             COMMAND ${CMAKE_COMMAND} -E remove ${pkgdir}/eboot.bin
             COMMAND ${CMAKE_COMMAND} -E remove ${pkgdir}/sce_sys/param.sfo
             COMMAND ${CMAKE_COMMAND} -E remove ${pkgdir}/${project}.gp4
             VERBATIM
-            DEPENDS "${project}.self"
+            DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/eboot.bin" ${PKG_INPUTS} "${PKGTOOL}" "${PS4_HOST_BIN}/create-gp4"
     )
     add_custom_target(
             "${project}_pkg" ALL
-            DEPENDS "${project}.pkg"
+            DEPENDS "${package}" "${evidence}/param.sfo" "${evidence}/${project}.gp4"
     )
 endfunction()

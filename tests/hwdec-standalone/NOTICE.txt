@@ -1,0 +1,22 @@
+V7 standalone compute queue diagnostic
+
+GPL-3.0-only. See LICENSE.txt (the repository's LICENSE when building).
+
+videodec2_abi.h is an unmodified copy of asp11edgr/XCloud4's
+src/video/videodec2_abi.h, GPL-3.0-only, retrieved 2026-11-28.
+It attributes its native declarations to Backporter's OpenOrbis PR #213,
+commit 9b9e82a2ec4e8cd3c34a086ca82339032cf69da0.
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/videodec2_abi.h
+
+The native queue/memory sequence in main.c is adapted from XCloud4's
+src/video/h264_demo.c; its optional VideoOut control follows display.c
+(itself adapted from OpenOrbis samples/_common/graphics.cpp).
+These are GPL-3.0-only; this diagnostic adds persistent instrumentation,
+strict symbol checks and independent process/thread/graphics controls.
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/h264_demo.c
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/display.c
+
+No ps4-cast or stremio-ps4 implementation is incorporated.
+Optional Piglet control links the existing PacBrew SDL2 installation;
+its upstream notices remain applicable. Neither V7's rendering engine,
+mpv nor FFmpeg is linked into either diagnostic package.

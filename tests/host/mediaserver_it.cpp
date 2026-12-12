@@ -12,6 +12,8 @@
 
 #include "check.h"
 #include "../../src/app/mediabrowser_service.h"
+#include "../../src/app/subtitle_fetch.h"
+#include "../../src/player/external_subtitles.h"
 #include "../../src/network/http.h"
 #include "../../src/platform/clock.h"
 #include "../../src/platform/fs.h"
@@ -196,4 +198,56 @@ TEST(mediaserver_it_end_to_end) {
         }
     }
     jobs.stop();
+}
+
+// External subtitles of a media server item: listed from the details (the server's sidecar SRT, not the PGS image file
+// or the embedded track), downloaded through the subtitle route with the token, converted from Windows-1254
+TEST(mediaserver_it_external_subtitles) {
+    if (server().empty()) {
+        std::printf("  (skipped: PS4IPTV_TEST_SERVER not set)\n");
+        return;
+    }
+    http::globalInit("", "PS4IPTV-test");
+    JobSystem jobs;
+    jobs.setWorkerExitHook(http::releaseThreadResources);
+    jobs.start(2);
+    MediaBrowserService svc(jobs, "0.5.0");
+    iptv::Profile p;
+    p.id = "jf-subs-" + std::to_string(clockx::unixNow());
+    p.type = iptv::SourceType::Jellyfin;
+    p.server = server() + "/jf";
+    p.username = "exampleuser";
+    p.password = "examplepass";
+    auto ok = signIn(jobs, svc, p);
+    CHECK(ok && ok->result.status == iptv::AuthStatus::Ok);
+    auto subs = wait<std::vector<mediabrowser::ExternalSubtitle>>(jobs,
+            [&](std::function<void(std::vector<mediabrowser::ExternalSubtitle> &)> cb) {
+        svc.externalSubtitles(p, "m7", cb);
+    });
+    CHECK(subs && subs->size() == 1);
+    if (!subs || subs->size() != 1) {
+        return;
+    }
+    const mediabrowser::ExternalSubtitle &s = (*subs)[0];
+    CHECK(s.language == "tur" && s.format == "srt");
+    CHECK(s.url.find("/Videos/m7/src-m7/Subtitles/2/Stream.srt?api_key=") != std::string::npos);
+    extsubs::Candidate c;
+    c.origin = extsubs::Origin::Server;
+    c.location = s.url;
+    c.lang = s.language;
+    extsubs::Loaded loaded;
+    std::string error;
+    CHECK(extsubs::load(c, dataDir() + "subtitles", subfetch::http(), CancelToken(), loaded, error));
+    CHECK(loaded.converted && loaded.charset == "Windows-1254" && loaded.lang == "tur");
+    std::string text;
+    CHECK(fs::readFile(loaded.path, text, 1 << 20));
+    CHECK(text.find("Işıkları kapat") != std::string::npos && text.find("İstanbul") != std::string::npos);
+    // signed out (another server): no request, an empty list
+    iptv::Profile other = p;
+    other.server = server() + "/jfempty";
+    auto none = wait<std::vector<mediabrowser::ExternalSubtitle>>(jobs,
+            [&](std::function<void(std::vector<mediabrowser::ExternalSubtitle> &)> cb) {
+        svc.externalSubtitles(other, "m7", cb);
+    });
+    CHECK(none && none->empty());
 }

@@ -1,0 +1,12 @@
+# NG27-FIX1: two add-on sources saved by a build before (session.sh stremio) become one Stremio source at start: it
+# opens with both add-ons, and its manager lists them as added on this console (no account)
+wait 8
+shot 01-home-after-migration
+open stremio
+wait 1.5
+expect stremio-manager
+shot 02-manager-no-account
+press down 4
+wait 0.5
+shot 03-manager-console-addon
+quit

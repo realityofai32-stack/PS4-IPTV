@@ -172,6 +172,20 @@ namespace http {
             }
         }
 
+        // Content-Range: "bytes 0-1023/123456"
+        size_t onHeader(char *data, size_t size, size_t count, void *user) {
+            std::string line(data, size * count);
+            for (char &ch: line) {
+                ch = (char) (ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+            }
+            size_t slash = line.rfind('/');
+            if (line.compare(0, 14, "content-range:") == 0 && slash != std::string::npos) {
+                long long n = strtoll(line.c_str() + slash + 1, nullptr, 10);
+                *(int64_t *) user = n > 0 ? (int64_t) n : 0;
+            }
+            return size * count;
+        }
+
         // one attempt: the request and the redirects the policy allows, each hop checked before it is made
         Response attempt(const Request &req, double started) {
             Response r;
@@ -212,6 +226,9 @@ namespace http {
                     curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long) req.body.size());
                     curl_easy_setopt(c, CURLOPT_POSTFIELDS, req.body.c_str());
                 }
+                if (!req.range.empty()) {
+                    curl_easy_setopt(c, CURLOPT_RANGE, req.range.c_str());   // NG25 (copied by libcurl)
+                }
                 curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
                 // only http / https, also for anything a server redirects to (http_policy.h)
                 curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
@@ -225,6 +242,9 @@ namespace http {
                 curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");  // gzip/deflate: Xtream JSON lists shrink a lot
                 curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, onWrite);
                 curl_easy_setopt(c, CURLOPT_WRITEDATA, &t);
+                r.rangeTotal = 0;
+                curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, onHeader);
+                curl_easy_setopt(c, CURLOPT_HEADERDATA, &r.rangeTotal);
                 curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, onProgress);
                 curl_easy_setopt(c, CURLOPT_XFERINFODATA, &t);
                 curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);

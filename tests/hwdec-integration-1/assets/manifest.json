@@ -1,0 +1,139 @@
+{
+  "coded_video_slices_equal_CORE": true,
+  "all_720_coded_slices_compared": true,
+  "video": "Sintel CC BY3.0 Blender Foundation; remuxed unchanged CORE video",
+  "audio": "Procedural 440Hz tone at0.04 gain, no external recording",
+  "hls": "Local file HLS demux validation; HTTP/TLS transport remains untested",
+  "files": [
+    {
+      "file": "avc_1080p24_ref8.mp4",
+      "bytes": 2517249,
+      "sha256": "3fb5b22a3f0adaabf2aa76ea8ffca9108237227a82679875d8cbafed9579213e"
+    },
+    {
+      "file": "avc_1080p25_medium.mp4",
+      "bytes": 1438317,
+      "sha256": "3f49e67c1dc9f58644743fecf6220d764d1c2fa3d06c0fd2c58cc43fb1bbdc55"
+    },
+    {
+      "file": "avc_1080p30_high.mp4",
+      "bytes": 3659385,
+      "sha256": "e574fb3bceab204b3917d320a4873522c1001569ee9b031cbf8e0cd26c8c6f6e"
+    },
+    {
+      "file": "avc_1080p50_high.mp4",
+      "bytes": 6934828,
+      "sha256": "b81a10c107329f5b2ff3cad84fa69590695e91c3dd91aad11a68df27204b76c0"
+    },
+    {
+      "file": "avc_1080p60_high.mp4",
+      "bytes": 6954614,
+      "sha256": "7d8b190632e16b0cbce62a35a16ba9c74c04306fed5fc23dff63c786d565089a"
+    },
+    {
+      "file": "avc_720p30_medium.mp4",
+      "bytes": 766980,
+      "sha256": "517af10a6766ba87d813de925b555a84dbcf9a71aa463d6236b06066da9a8369"
+    },
+    {
+      "file": "captions.srt",
+      "bytes": 161,
+      "sha256": "a137a576be8b69248d0507a94f21c2f84384e58f43e77b483206af442bff905c"
+    },
+    {
+      "file": "gop24.mp4",
+      "bytes": 1173366,
+      "sha256": "fb141d39b82c5bd0b71207c005d436e85890d5179a3ecd509f1826de4e121c62"
+    },
+    {
+      "file": "hls/fixture.txt",
+      "bytes": 593,
+      "sha256": "0325fffd031d2f66d340e1293c71f5007ed72282f99116652944b316ae7829d4"
+    },
+    {
+      "file": "hls/segment000.ts",
+      "bytes": 1867216,
+      "sha256": "ac6f0be6cde5c4182c2f4b04a56fb83cace8051c07186251ecb2feab97ef0ba3"
+    },
+    {
+      "file": "hls/segment001.ts",
+      "bytes": 61100,
+      "sha256": "f320b17bcec829603698b32a2f76b6dad20210ad91e6f479d0e6639d8b387eee"
+    },
+    {
+      "file": "hls/segment002.ts",
+      "bytes": 1183836,
+      "sha256": "64e7316a39ebe4e337e709bed0e1e48fb2d8761027961a6e4bf4f362842025ee"
+    },
+    {
+      "file": "hls/segment003.ts",
+      "bytes": 1097356,
+      "sha256": "7b2879c3e5c403158eec88af8284f78e0b9e37d5d0ef1b22ad316ade20207aff"
+    },
+    {
+      "file": "hls/segment004.ts",
+      "bytes": 326744,
+      "sha256": "5d2ec057ea65e87d6c7752aa4bbfb7f4e5cbbb574b3c93c6a7ec3d3a6c093f5f"
+    },
+    {
+      "file": "hls/segment005.ts",
+      "bytes": 897700,
+      "sha256": "05db055c28294057acd27d5fad5665c85ac7cf3196c8c816e3994ab000503621"
+    },
+    {
+      "file": "hls/segment006.ts",
+      "bytes": 1311112,
+      "sha256": "f9a5728c434d24f4bb7521a90d0327c2a8c2c5548754a976c8e5b98d990b9cfa"
+    },
+    {
+      "file": "hls/segment007.ts",
+      "bytes": 904280,
+      "sha256": "f5c8470b16dc4e9d14ce64143071538ea646b797e1f16db6eba21be907a97f72"
+    },
+    {
+      "file": "hls/segment008.ts",
+      "bytes": 2471260,
+      "sha256": "81696a9e041f9d5ef2c28244f1288638632031ccf6cf06121bff5153df45d24a"
+    },
+    {
+      "file": "hls/segment009.ts",
+      "bytes": 1050732,
+      "sha256": "f7ac283cad06986e21e2772767eb0f320743d7200b9925c467f0ee76ff70d7fe"
+    },
+    {
+      "file": "hls/segment010.ts",
+      "bytes": 372616,
+      "sha256": "518ef4048c9584c5b3399b30a884f5b00427a3394ccffc3612e055ce7e24023f"
+    },
+    {
+      "file": "hls/segment011.ts",
+      "bytes": 1406052,
+      "sha256": "839dd3b21a435a066b8c5d5b0f0789f7cfd7cab6ec58eb9f46a353dab507d0d7"
+    },
+    {
+      "file": "hls/segment012.ts",
+      "bytes": 1097920,
+      "sha256": "7d3ca028103c39bec4a1a3377c41d1404fd7c204452a9fcac24780d09f593196"
+    },
+    {
+      "file": "hls/segment013.ts",
+      "bytes": 877584,
+      "sha256": "5674588271caf327ab7471b19921b883cb7dffaf45f93844edf399918d303f3b"
+    },
+    {
+      "file": "hls/segment014.ts",
+      "bytes": 1052048,
+      "sha256": "c17013a03bf8be5a25814a2c4bfd859576b1a4633876375a7f6957da5e6beaf5"
+    },
+    {
+      "file": "movie24-av.mp4",
+      "bytes": 15551564,
+      "sha256": "3521e684103d61f994831ef74c343234179235fae769a795ccaa5b62d5459e18"
+    },
+    {
+      "file": "movie24.mp4",
+      "bytes": 15323829,
+      "sha256": "929679ac1b4b7cce12b439feede6b22a654bbc8b35774809051e0f03063090d6"
+    }
+  ]
+}

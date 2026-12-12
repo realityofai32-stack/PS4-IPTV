@@ -1,0 +1,17 @@
+V7 GPU lab
+Copyright (C) the V7 Player authors. Licensed under the GNU General Public License, version 3 (LICENSE.txt).
+Its complete source is in tests/gpu-lab of V7 Player (with src/app/console_test.* and src/platform/fs.*).
+
+How to run compute work on the PS4's GPU (which packets and registers, memory types, caches to drop and write back,
+that FLAT and 128-bit local memory instructions do not work, how the compiler's kernel descriptors are used) was
+learned from garlic-llm. No code was taken from it.
+  garlic-llm, commit ce3c1497d35db882dae2e86b4fca6fbddc6b2482, GPL-3.0
+  https://github.com/leonardo-alegria/garlic-llm
+
+Register and packet numbers were compared with Mesa's sid.h and amdgfxregs.h (MIT).
+
+This package contains:
+  libcross2d (its ready-made texture shaders), Copyright (C) Cpasjuste, GPL-3.0
+    https://github.com/Cpasjuste/libcross2d
+  SDL2 (PS4 port of PacBrew), Copyright (C) Sam Lantinga and contributors, zlib license
+  musl, libc++ and the OpenOrbis PS4 toolchain's start-up code, under their own licenses

@@ -13,7 +13,27 @@ body:
     attributes:
       label: V7 Player version
       description: You can find this in Settings > About.
-      placeholder: e.g. 0.5.0
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options:
+        - V7 Player Lite
+        - V7 Player Premium
+    validations:
+      required: true
+
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console model
+      options:
+        - PS4 (original or Slim)
+        - PS4 Pro
     validations:
       required: true
 
@@ -21,7 +41,7 @@ body:
     id: firmware
     attributes:
       label: PS4 firmware / homebrew environment
-      placeholder: e.g. firmware version and HEN/homebrew environment
+      placeholder: e.g. 13.02, GoldHEN 2.4
     validations:
       required: true
 
@@ -34,7 +54,8 @@ body:
         - M3U / M3U8
         - Stalker / MAG portal
         - Jellyfin / Emby
-        - Stremio add-on
+        - Stremio add-on (HTTP / HTTPS stream)
+        - Stremio add-on (torrent)
         - Local Media (USB / internal storage)
         - Offline / downloaded content
         - Not source-related
@@ -70,8 +91,9 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Additional information
-      description: Add screenshots, diagnostics, or any other context that may help. Redact private information first.
+      label: Diagnostics and additional information
+      description: |
+        Settings > Advanced > Export diagnostics writes a ZIP to a USB drive; attach it here. It contains this version's logs with passwords, stream addresses, server names and account details removed. If V7 Player closes before its first screen, the logs are in /data/PS4IPTV/logs/ (reachable over FTP). Screenshots help too.
 
   - type: checkboxes
     id: checks

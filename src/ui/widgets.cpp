@@ -37,8 +37,9 @@ namespace ui {
     }
 
     C2DObject *background(C2DObject *parent) {
-        auto *g = new GradientRectangle(FloatRect(0, 0, theme::SCREEN_W, theme::SCREEN_H));
-        g->setColor(theme::background(), theme::backgroundSecondary(), GradientRectangle::Down);
+        // one flat colour: the old gradient spanned three colour levels, which shows as three bands on a TV
+        auto *g = new RectangleShape(FloatRect(0, 0, theme::SCREEN_W, theme::SCREEN_H));
+        g->setFillColor(theme::background());
         if (parent) {
             parent->add(g);
         }
@@ -50,9 +51,13 @@ namespace ui {
     ButtonGlyph::ButtonGlyph(Glyph glyph, float s) : RectangleShape(FloatRect(0, 0, s, s)) {
         setFillColor(theme::none());
         const Color fg = theme::textPrimary();
-        const float t = std::max(2.0f, std::round(s * 0.09f));
-        auto *cap = new CircleShape(s / 2.0f);
+        const float t = std::max(1.5f, std::round(s * 0.07f * 2) / 2);
+        // V7 design: a dark cap with a quiet edge, the symbol in its DualShock colour
+        auto *cap = new CircleShape(s / 2.0f - 1);
+        cap->setPosition(1, 1);
         cap->setFillColor(theme::surfaceElevated());
+        cap->setOutlineColor(theme::divider());
+        cap->setOutlineThickness(1);
         cap->setPointCount(24);
         add(cap);
         const float c = s / 2.0f;
@@ -117,14 +122,20 @@ namespace ui {
                 remove(cap);
                 delete cap;
                 const char *txt = glyph == Glyph::L1 ? "L1" : glyph == Glyph::R1 ? "R1" : glyph == Glyph::L2 ? "L2"
-                                  : glyph == Glyph::R2 ? "R2" : glyph == Glyph::DPad ? "D-PAD" : "OPTIONS";
-                auto *l = new Label(txt, (unsigned) std::round(s * 0.42f), Weight::SemiBold, fg);
-                float w = l->width() + s * 0.6f;
+                                  : glyph == Glyph::R2 ? "R2" : glyph == Glyph::R3 ? "R3" : glyph == Glyph::DPad ? "D-PAD"
+                                  : "OPTIONS";
+                const bool small = glyph == Glyph::Options || glyph == Glyph::DPad;
+                const unsigned ts = (unsigned) std::round(s * (small ? 0.36f : 0.42f));
+                auto *l = new Label(txt, ts, Weight::SemiBold, fg);
+                float w = std::max(s, l->width() + s * 0.6f);
                 setSize(w, s);
-                auto *pill = box(nullptr, FloatRect(0, 0, w, s), theme::surfaceElevated(), s / 2.0f);
+                // a small key: rounded corners and a quiet edge (OPTIONS, L1, R1)
+                auto *pill = box(nullptr, FloatRect(1, 1, w - 2, s - 2), theme::surfaceElevated(), s * 0.22f);
+                pill->setOutlineColor(theme::divider());
+                pill->setOutlineThickness(1);
                 add(pill);
                 l->setAlign(Align::Center, w);
-                l->setPosition(0, Label::centerOffset((unsigned) std::round(s * 0.42f), s));
+                l->setPosition(0, Label::centerOffset(ts, s));
                 add(l);
                 break;
             }
@@ -169,6 +180,8 @@ namespace ui {
                     return Glyph::R2;
                 case PadButton::Options:
                     return Glyph::Options;
+                case PadButton::R3:
+                    return Glyph::R3;
                 case PadButton::Left:
                     return Glyph::DPadLeft;
                 case PadButton::Right:
@@ -273,7 +286,7 @@ namespace ui {
         const struct {
             unsigned size;
             float gap;
-        } layouts[] = {{theme::LABEL, 40}, {theme::CAPTION, 22}};
+        } layouts[] = {{theme::CAPTION, 34}, {20, 20}};
         for (const auto &layout: layouts) {
             for (auto *child: getChilds()) {
                 remove(child);
@@ -282,12 +295,12 @@ namespace ui {
             float x = 0;
             bool any = false;
             for (const auto &h: current) {
-                float w = actionGlyph(this, h.action, x, 2, 36, drawnFor);
+                float w = actionGlyph(this, h.action, x, (getSize().y - GLYPH) / 2, GLYPH, drawnFor);
                 if (w <= 0) {
                     continue;   // no key for it on this device: not shown
                 }
                 any = true;
-                x += w + 10;
+                x += w + 12;
                 auto *l = label(this, h.text, layout.size, x, Label::centerOffset(layout.size, 40), Weight::Regular,
                                 theme::textSecondary());
                 x += l->width() + layout.gap;
@@ -303,35 +316,61 @@ namespace ui {
 
     Button::Button(const std::string &text, const FloatRect &rect, bool isPrimary)
             : RectangleShape(rect), primary(isPrimary) {
-        setCornersRadius(rect.height / 2.0f);
-        setCornerPointCount(10);
-        // focus ring: outside the button with a dark gap, so it reads on an accent fill too
-        const float gap = 6;
-        ring = box(this, FloatRect(-gap, -gap, rect.width + 2 * gap, rect.height + 2 * gap), theme::none(),
-                   rect.height / 2.0f + gap);
-        ring->setCornerPointCount(10);
-        ring->setOutlineThickness(theme::ROW_FOCUS_BORDER);
-        caption = new Label(text, theme::BODY, Weight::SemiBold, theme::textPrimary());
+        setCornersRadius(theme::RADIUS_BUTTON);
+        setCornerPointCount(8);
+        caption = new Label(text, theme::BUTTON_TEXT, Weight::SemiBold, theme::textPrimary());
         caption->setAlign(Align::Center, rect.width);
         add(caption);
         fit();
         refresh();
     }
 
-    // longer captions (translations, "Resume offline 1:02:15") get a smaller size before being shortened
-    void Button::fit() {
-        float room = getSize().x - 32;
-        caption->setMaxWidth(0);
-        unsigned size = theme::BODY;
-        for (unsigned s: {theme::BODY, theme::LABEL, theme::CAPTION}) {
-            size = s;
-            caption->setCharSize(s);
-            if (caption->width() <= room) {
-                break;
-            }
+    void Button::setIcon(Pict kind) {
+        if (icon && icon->kind() == kind) {
+            return;
         }
+        if (icon) {
+            remove(icon);
+            delete icon;
+            icon = nullptr;
+        }
+        if (kind != Pict::None) {
+            icon = new Pictogram(kind, iconSize(), theme::textPrimary());
+            add(icon);
+        }
+        fit();
+        refresh();
+    }
+
+    float Button::iconSize() const {
+        return std::round(std::min(26.0f, getSize().y * 0.36f));
+    }
+
+    // NG16-FIX1: one text size in every language: a longer caption (a translation, "Resume offline 1:02:15") makes the
+    // button wider instead of its text smaller or shortened
+    void Button::fit() {
+        const float iconW = icon ? iconSize() + ICON_GAP : 0;
+        caption->setMaxWidth(0);
+        const unsigned size = theme::BUTTON_TEXT;
+        caption->setCharSize(size);
+        if (caption->width() > getSize().x - 32 - iconW) {
+            setSize(std::ceil(caption->width() + 32 + iconW), getSize().y);
+            shape();
+        }
+        const float room = getSize().x - 32 - iconW;
         caption->setMaxWidth(room);
-        caption->setPosition(0, Label::centerOffset(size, getSize().y));
+        const float y = Label::centerOffset(size, getSize().y);
+        if (!icon) {
+            caption->setAlign(Align::Center, getSize().x);
+            caption->setPosition(0, y);
+            return;
+        }
+        // the icon and the caption centred together
+        const float total = iconW + std::min(room, caption->width());
+        const float x = std::round((getSize().x - total) / 2);
+        icon->setPosition(x, std::round((getSize().y - iconSize()) / 2));
+        caption->setAlign(Align::Left, 0);
+        caption->setPosition(x + iconW, y);
     }
 
     void Button::setFocused(bool f) {
@@ -352,17 +391,48 @@ namespace ui {
     }
 
     void Button::setWidth(float w) {
-        const float h = getSize().y;
-        const float gap = 6;
         if (w == getSize().x) {
             return;
         }
-        setSize(w, h);
-        setCornersRadius(h / 2.0f);
-        ring->setSize(w + 2 * gap, h + 2 * gap);
-        ring->setCornersRadius(h / 2.0f + gap);
-        caption->setAlign(Align::Center, w);
+        setSize(w, getSize().y);
+        shape();
         fit();
+    }
+
+    void Button::setHero(bool h) {
+        if (h == hero) {
+            return;
+        }
+        hero = h;
+        if (hero && ring == nullptr) {
+            ring = box(this, FloatRect(0, 0, 1, 1), theme::none(), 0);
+            ring->setCornerPointCount(10);
+            ring->setOutlineThickness(theme::ROW_FOCUS_BORDER);
+        }
+        setCornerPointCount(hero ? 10 : 8);
+        shape();
+        refresh();
+    }
+
+    void Button::shape() {
+        const Vector2f s = getSize();
+        setCornersRadius(hero ? s.y / 2.0f : theme::RADIUS_BUTTON);
+        if (ring) {
+            const float g = HERO_RING_GAP;
+            ring->setPosition(-g, -g);
+            ring->setSize(s.x + 2 * g, s.y + 2 * g);
+            ring->setCornersRadius(s.y / 2.0f + g);
+        }
+    }
+
+    float Button::fitWidth(float minWidth, float maxWidth) {
+        caption->setMaxWidth(0);
+        caption->setCharSize(theme::BUTTON_TEXT);
+        const float iconW = icon ? iconSize() + ICON_GAP : 0;
+        float w = std::round(std::min(maxWidth, std::max(minWidth, caption->width() + iconW + 2 * PADDING)));
+        setWidth(w);
+        fit();   // also when the width stays: the caption was measured at its full size
+        return w;
     }
 
     void Button::setDanger(bool d) {
@@ -380,16 +450,26 @@ namespace ui {
     }
 
     void Button::refresh() {
-        // ui/focus_style.h: only the focused button gets the accent fill / ring; the primary action at rest keeps a
-        // restrained accent tint so it never looks focused while the focus is elsewhere (v7-ux-2 hardware report)
+        // ui/focus_style.h: the focused button has the accent ring; the primary one is light at rest
         namespace F = focus;
-        F::Look l = F::look(danger ? F::Role::Danger : primary ? F::Role::Primary : F::Role::Secondary, focused, false,
-                            enabled);
-        setOutlineThickness(0);
-        ring->setOutlineColor(F::color(F::Edge::Accent));
-        ring->setVisibility(l.edge == F::Edge::Accent ? Visibility::Visible : Visibility::Hidden);
+        const F::Role role = danger ? F::Role::Danger
+                             : hero ? (primary ? F::Role::HeroPrimary : F::Role::HeroSecondary)
+                             : primary ? F::Role::Primary : F::Role::Secondary;
+        F::Look l = F::look(role, focused, false, enabled);
+        if (hero && ring) {
+            // v0.5.0: the ring outside, with a dark gap; the pill itself has no edge
+            setOutlineThickness(0);
+            ring->setOutlineColor(theme::accent());
+            ring->setVisibility(focused && enabled ? c2d::Visibility::Visible : c2d::Visibility::Hidden);
+        } else {
+            setOutlineThickness(F::ringWidth(l));
+            setOutlineColor(F::ringColor(l));
+        }
         setFillColor(F::color(l.fill));
         caption->setColor(F::color(l.text));
+        if (icon) {
+            icon->setColor(F::color(l.text));
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -722,7 +802,7 @@ namespace ui {
             return clockx::monotonic();
         }
 
-#if defined(__PS4__)
+#if defined(__PS4__) || defined(V7_UI_PREVIEW)
         struct Scissor {
             GLint x, y, w, h;
         };
@@ -776,6 +856,12 @@ namespace ui {
 
         // focus borders and the poster lift reach a little outside the cells: kept visible at the sides
         const float CLIP_MARGIN_X = 12;
+    }
+
+    void ClipPanel::onDraw(Transform &transform, bool draw) {
+        if (draw) pushClip(screenRect(transform * getTransform(),getSize().x,getSize().y,0));
+        RectangleShape::onDraw(transform,draw);
+        if (draw) popClip();
     }
 
     void setSmoothScrolling(bool on) {

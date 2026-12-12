@@ -27,7 +27,11 @@ namespace ui {
 
     enum class Weight {
         Regular,
-        SemiBold
+        SemiBold,
+        // NG16-FIX1: faces of the subtitle style preview only (the UI itself is Inter): DejaVu Sans, Instrument Serif
+        // (each falls back to Inter Regular when its file is missing)
+        Wide,
+        Serif
     };
 
     enum class Align {
@@ -124,7 +128,7 @@ namespace ui {
 
         c2d::VertexArray vertices;                                      // UI font glyphs
         std::unique_ptr<c2d::VertexArray> fallbackVertices[FALLBACK_FONTS];   // other scripts
-        unsigned atlasGeneration[2 + FALLBACK_FONTS] = {0, 0, 0, 0};
+        unsigned atlasGeneration[2 + FALLBACK_FONTS + 1] = {0, 0, 0, 0, 0};   // + the preview's serif face
         unsigned usedFonts = 0;                                         // bit per font index
         float layoutWidth = 0;
         float layoutHeight = 0;

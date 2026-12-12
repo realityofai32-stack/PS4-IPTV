@@ -557,6 +557,7 @@ TEST(stalker_it_log_never_contains_identity_or_tokens) {
         return;
     }
     std::string text;
+    diag::flush();   // the log's writer thread has written every line
     CHECK(fs::readFile(fs::join(fs::join(dataDir(), "logs"), "log.txt"), text, 64u << 20));
     CHECK(text.find(" stalker ") != std::string::npos);   // the client did log (the check is meaningful)
     std::string mac = ports()["mac"].asString();

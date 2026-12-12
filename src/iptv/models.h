@@ -24,6 +24,22 @@ namespace iptv {
     // false for unknown values
     bool sourceTypeFromKey(const std::string &key, SourceType &out);
 
+    // iptv::Profile::addonRole of a Stremio subtitles add-on
+    constexpr const char *ADDON_ROLE_SUBTITLES = "subtitles";
+
+    // iptv::Profile::addonRole of a Stremio add-on that lists nothing but offers streams: its streams are added to the
+    // titles of the other add-ons (never opened as a source)
+    constexpr const char *ADDON_ROLE_STREAMS = "streams";
+
+    // NG27-FIX1: iptv::Profile::addonRole of THE Stremio source: one source for all of the user's add-ons and their
+    // Stremio account (app/stremio_account.h); its add-ons are kept in its own file, not as sources. Builds before
+    // NG27-FIX1 do not know it (they see a Stremio add-on without an address and report it unreachable).
+    constexpr const char *ADDON_ROLE_COLLECTION = "collection";
+
+    // Continue Watching, history and favorites of the Stremio add-ons: one library for the whole collection (opening
+    // any add-on shows the same titles), whatever add-on was opened
+    constexpr const char *ADDON_LIBRARY_ID = "stremio-collection";
+
     // One source (profile). Xtream sources use server/username/password; playlist sources use playlistUrl
     // (http(s):// URL, or a file under /data/PS4IPTV/playlists/) and an optional User-Agent; Stalker / MAG sources
     // use server (the portal address as entered, e.g. http://host:8080/c/) and mac.
@@ -38,6 +54,11 @@ namespace iptv {
         std::string userAgent;     // M3U: custom User-Agent for the playlist and its streams ("" = default)
         int playlistChannels = -1; // M3U: channels in the last playlist loaded (-1 = never loaded)
         std::string mac;           // Stalker: MAC address "00:1A:79:XX:XX:XX" (an identity: never shown in full or logged)
+        // Stremio: "subtitles" for a subtitles add-on (it is never opened as a source: its subtitles are asked for while a
+        // title from a Stremio source plays), "streams" for an add-on that only offers streams (they are added to the
+        // other add-ons' titles); "" for every other source. Older builds ignore it (and may drop it: the
+        // next sign-in sets it again).
+        std::string addonRole;
         int64_t createdAt = 0;
         int64_t lastUsedAt = 0;
         std::string lastStatus; // short user-facing status of the last connection attempt
@@ -52,6 +73,19 @@ namespace iptv {
         // a Stremio add-on (playlistUrl: its manifest address; no Live TV)
         bool isAddon() const { return type == SourceType::Stremio; }
 
+        // the Stremio source (see ADDON_ROLE_COLLECTION): signed in when it holds a session key (password)
+        bool isStremioSource() const { return type == SourceType::Stremio && addonRole == ADDON_ROLE_COLLECTION; }
+
+        bool stremioSignedIn() const { return isStremioSource() && !password.empty(); }
+
+        // a Stremio subtitles add-on (see addonRole)
+        bool isSubtitlesAddon() const { return type == SourceType::Stremio && addonRole == ADDON_ROLE_SUBTITLES; }
+
+        // a Stremio add-on used by the others, never opened: subtitles or streams only
+        bool isHelperAddon() const {
+            return type == SourceType::Stremio && (addonRole == ADDON_ROLE_SUBTITLES || addonRole == ADDON_ROLE_STREAMS);
+        }
+
         // a source type v0.4.1 and older do not know (kept in a sidecar too: storage/profile_store.h)
         bool isNewerType() const { return type == SourceType::Jellyfin || type == SourceType::Stremio; }
 
@@ -64,6 +98,11 @@ namespace iptv {
         // offline downloads: Xtream only (a playlist has no movies; a portal's links are single-use tokens)
         bool supportsDownloads() const { return type == SourceType::Xtream; }
     };
+
+    // the favorites / history / progress a source uses: its own, or the add-on collection's (ADDON_LIBRARY_ID)
+    inline std::string libraryIdOf(const Profile &p) {
+        return p.isAddon() ? ADDON_LIBRARY_ID : p.id;
+    }
 
     enum class ContentType {
         Live,

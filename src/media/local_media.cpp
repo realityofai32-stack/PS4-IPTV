@@ -6,6 +6,8 @@
 
 #ifndef _WIN32
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #endif
 
@@ -141,6 +143,27 @@ namespace localmedia {
             return true;
         }
 
+#ifndef _WIN32
+        // PacBrew musl1.5: PS4 lstat->fstatat always returns ENOSYS.
+        // Open without following the final component and inspect the descriptor.
+        // The fixed system root may be an alias; each component BELOW it is checked.
+        // Host keeps lstat; the second host build exercises the PS4-compatible path.
+        int inspectNode(const std::string &path, struct stat &st) {
+#if defined(__PS4__) || defined(LOCALMEDIA_NO_LSTAT)
+            struct stat probe{};
+            if (stat(path.c_str(), &probe) != 0) return -1;
+            if (!S_ISREG(probe.st_mode) && !S_ISDIR(probe.st_mode)) { errno = EINVAL; return -1; }
+            int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+            if (fd < 0) return -1;
+            int result = fstat(fd, &st), saved = errno;
+            close(fd); errno = saved; return result;
+#else
+            return lstat(path.c_str(), &st);
+#endif
+        }
+
+#endif
+
         // every folder between the root and `dir` (both normalized, `dir` inside the root) is a real folder, never a
         // symbolic link: list() never follows one, even when asked for a path through a link directly. The root
         // itself is a fixed system path (in the sandbox it may be a link) and is not checked.
@@ -151,7 +174,7 @@ namespace localmedia {
                 size_t next = dir.find('/', at + 1);
                 std::string prefix = dir.substr(0, next);
                 struct stat st{};
-                if (lstat(prefix.c_str(), &st) != 0) {
+                if (inspectNode(prefix, st) != 0) {
                     error = errno;
                     return false;
                 }
@@ -490,6 +513,56 @@ namespace localmedia {
         return a < b;   // equal ignoring case: a stable, deterministic order
     }
 
+    bool isStreamLink(const std::string &name) {
+        return extensionOf(name) == "strm" && name.size() > 5;
+    }
+
+    bool parseStreamLink(const std::string &text, std::string &url, std::string &error) {
+        url.clear();
+        size_t pos = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        while (pos < text.size()) {
+            // lines end with \n, \r\n or a lone \r (old Mac files)
+            size_t nl = text.find_first_of("\r\n", pos);
+            std::string line = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+            pos = nl == std::string::npos ? text.size() : nl + 1;
+            size_t b = line.find_first_not_of(" \t");
+            if (b == std::string::npos) {
+                continue;
+            }
+            size_t e = line.find_last_not_of(" \t");
+            line = line.substr(b, e - b + 1);
+            if (line[0] == '#') {
+                continue;
+            }
+            std::string lower = line.substr(0, 8);
+            for (char &c: lower) {
+                c = (char) std::tolower((unsigned char) c);
+            }
+            bool http = lower.compare(0, 7, "http://") == 0 || lower.compare(0, 8, "https://") == 0;
+            bool clean = true;   // no spaces and no control characters inside the address
+            for (unsigned char c: line) {
+                clean &= c > 0x20 && c != 0x7F;
+            }
+            if (!http || line.size() < 10 || !clean) {
+                error = "not an http(s) address";
+                return false;
+            }
+            url = line;
+            return true;
+        }
+        error = "empty";
+        return false;
+    }
+
+    bool readStreamLink(const std::string &path, std::string &url, std::string &error) {
+        std::string text;
+        if (!fs::readFile(path, text, MAX_STREAM_LINK_BYTES)) {
+            error = fs::fileSize(path) > (int64_t) MAX_STREAM_LINK_BYTES ? "too large" : "unreadable";
+            return false;
+        }
+        return parseStreamLink(text, url, error);
+    }
+
     std::vector<Entry> prepare(std::vector<Entry> raw, const Formats &formats) {
         std::vector<Entry> dirs, files;
         for (auto &e: raw) {
@@ -498,7 +571,7 @@ namespace localmedia {
             }
             if (e.directory) {
                 dirs.push_back(std::move(e));
-            } else if (formats.supported(extensionOf(e.name))) {
+            } else if (formats.supported(extensionOf(e.name)) || isStreamLink(e.name)) {
                 files.push_back(std::move(e));
             }
         }
@@ -553,7 +626,7 @@ namespace localmedia {
             knownDir = de->d_type == DT_DIR;
             knownFile = de->d_type == DT_REG;
 #endif
-            if (knownFile && !formats.supported(extensionOf(name))) {
+            if (knownFile && !formats.supported(extensionOf(name)) && !isStreamLink(name)) {
                 continue;   // not playable: no lstat
             }
             if ((knownDir || knownFile) && raw.size() >= MAX_ENTRIES) {
@@ -567,12 +640,12 @@ namespace localmedia {
                 e.directory = true;
             } else {
                 struct stat st;
-                if (lstat(e.path.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) {
+                if (inspectNode(e.path, st) != 0 || S_ISLNK(st.st_mode)) {
                     continue;   // symbolic links are never followed (they could point outside the root)
                 }
                 if (S_ISDIR(st.st_mode)) {
                     e.directory = true;
-                } else if (S_ISREG(st.st_mode) && formats.supported(extensionOf(name))) {
+                } else if (S_ISREG(st.st_mode) && (formats.supported(extensionOf(name)) || isStreamLink(name))) {
                     e.size = (int64_t) st.st_size;
                 } else {
                     continue;   // not playable, or a device / socket / pipe
@@ -596,7 +669,8 @@ namespace localmedia {
                 out.truncated = true;
                 break;
             }
-            if (!safeName(fe.name) || fe.name[0] == '.' || (!fe.dir && !formats.supported(extensionOf(fe.name)))) {
+            if (!safeName(fe.name) || fe.name[0] == '.'
+                || (!fe.dir && !formats.supported(extensionOf(fe.name)) && !isStreamLink(fe.name))) {
                 continue;
             }
             if (raw.size() >= MAX_ENTRIES) {

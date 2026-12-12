@@ -2,8 +2,9 @@
 //
 // Opening a browser loads its catalog lazily through VodLibrary (saved copy first, provider refresh in the
 // background). The grid is virtualized (7 columns, 2 whole rows and a third that peeks out under the bottom
-// fade); posters come from ImageLoader (kind Poster): the cells on screen first, then one row above and below
-// once scrolling pauses. Geometry: ui/layout.h (layout::catalog), docs/v7-ui-v2-layouts.md.
+// fade); posters come from ImageLoader (kind Poster): the cells on screen first, then (NG28) two rows below and one
+// above once scrolling pauses. NG28: a Stremio category's next page is read as the selection nears its end.
+// Geometry: ui/layout.h (layout::catalog), docs/v7-ui-v2-layouts.md.
 //
 // The header line names the open category with its count and order. The focused poster grows a little, gets
 // the accent outline and full brightness (the others are dimmed), and shows its metadata under its title.
@@ -32,6 +33,7 @@ namespace {
 
     const size_t RECENT_LIMIT = 200;
     const double PREFETCH_PAUSE = 0.30;
+    const int MORE_AHEAD = 3 * L::COLUMNS;   // NG28: cells before a category's end at which its next page is read
 
     struct MovieTraits {
         using Item = Movie;
@@ -43,6 +45,8 @@ namespace {
 
         // localization keys
         static const char *headingKey() { return "home.movies"; }
+
+        static screens::Section section() { return screens::Section::Movies; }
 
         static const char *allKey() { return "browse.movies_all"; }
 
@@ -62,7 +66,7 @@ namespace {
 
         static bool downloaded(App &a, const Item &m) {
             dl::Item d;
-            return a.downloads().findCompleted(a.session().profile.id, dl::Kind::Movie, m.streamId, d);
+            return a.downloads().findCompleted(iptv::libraryIdOf(a.session().profile), dl::Kind::Movie, m.streamId, d);
         }
 
         static const Catalog &catalog(App &a) { return a.vod().movies(); }
@@ -127,6 +131,8 @@ namespace {
 
         static const char *headingKey() { return "home.series"; }
 
+        static screens::Section section() { return screens::Section::Series; }
+
         static const char *allKey() { return "browse.series_all"; }
 
         static const char *countKey() { return "home.series_count"; }
@@ -145,7 +151,7 @@ namespace {
 
         // any episode of the series downloaded
         static bool downloaded(App &a, const Item &s) {
-            return a.downloads().hasCompletedEpisodes(a.session().profile.id, s.seriesId);
+            return a.downloads().hasCompletedEpisodes(iptv::libraryIdOf(a.session().profile), s.seriesId);
         }
 
         static const Catalog &catalog(App &a) { return a.vod().series(); }
@@ -200,7 +206,7 @@ namespace {
     public:
         explicit BrowseScreen(App &a) : Screen(a), categoriesAdapter(this), gridAdapter(this) {
             ui::background(this);
-            ui::Label *title = screens::header(this, tr(Traits::headingKey()));
+            ui::Label *title = screens::header(this, tr(Traits::headingKey()), "", Traits::section());
             context = new screens::HeaderContext(this, title);
             statusLabel = screens::headerStatus(this);
 
@@ -351,6 +357,7 @@ namespace {
                     if (!e.repeat && focus == 1) {
                         if (const Item *it = selectedItem()) {
                             bool on = app.library().toggleFavorite(Traits::TYPE, Traits::id(*it));
+                            app.favoriteChanged(Traits::TYPE, Traits::id(*it), on);
                             app.saveLibrary();
                             app.toast(tr(on ? "favorites.added" : "favorites.removed"),
                                       on ? ToastKind::Success : ToastKind::Info);
@@ -399,10 +406,7 @@ namespace {
                 Row r;
                 r.bg = new ui::RowFrame(w, h, -1);   // the rail has no dividers: it stays quiet next to the grid
                 r.name = ui::label(r.bg, "", theme::LABEL, layout::ROW_PAD, ui::Label::centerOffset(theme::LABEL, h));
-                r.name->setMaxWidth(w - layout::ROW_PAD - 64);
-                r.count = ui::label(r.bg, "", theme::CAPTION, 0, ui::Label::centerOffset(theme::CAPTION, h),
-                                    ui::Weight::Regular, theme::textMuted());
-                r.count->setAlign(ui::Align::Right, w - 14);
+                r.name->setMaxWidth(w - layout::ROW_PAD - 14);
                 rows.push_back(r);
                 return r.bg;
             }
@@ -417,22 +421,17 @@ namespace {
                     }
                     int n = 0;
                     std::string name = screen->rowName(index, n);
-                    r.count->setText(n >= 0 ? std::to_string(n) : "");
-                    // the name takes what the count leaves (most counts are two or three digits)
-                    r.name->setMaxWidth(r.bg->getSize().x - layout::ROW_PAD - (n >= 0 ? r.count->width() + 26 : 14));
                     r.name->setText(name);
                     r.bg->setState(focused, selected);
                     r.name->setWeight(selected ? ui::Weight::SemiBold : ui::Weight::Regular);
                     r.name->setColor(focused ? theme::textStrong() : selected ? theme::textPrimary()
                                      : railFocused ? theme::textSecondary() : theme::textMuted());
-                    r.count->setColor(focused ? theme::textSecondary() : theme::textMuted());
                 }
             }
 
             struct Row {
                 ui::RowFrame *bg;
                 ui::Label *name;
-                ui::Label *count;
             };
             BrowseScreen *screen;
             std::vector<Row> rows;
@@ -452,11 +451,13 @@ namespace {
                 c.poster->setFocusScale(L::POSTER_FOCUS_SCALE);
                 c.root->add(c.poster);
                 const float ty = L::POSTER_H + L::TITLE_GAP;
-                c.title = ui::label(c.root, "", theme::LABEL, 0, ty, ui::Weight::Regular, theme::textMuted());
-                c.title->setAlign(ui::Align::Center, w);
-                c.title->setMaxWidth(w);
-                // the focused poster's facts may use part of the gaps beside it
-                const float extra = 28;
+                // only the focused poster has a caption: the whole title, over the gaps beside it and on two lines if
+                // needed (shortened titles under every poster said little and filled the page)
+                const float extra = 56;
+                c.title = ui::label(c.root, "", theme::LABEL, -extra / 2, ty, ui::Weight::SemiBold, theme::textStrong());
+                c.title->setAlign(ui::Align::Center, w + extra);
+                c.title->setMaxWidth(w + extra);
+                c.title->setMaxLines(2);
                 c.meta = ui::label(c.root, "", theme::CAPTION, -extra / 2, ty + 32, ui::Weight::Regular,
                                    theme::textSecondary());
                 c.meta->setAlign(ui::Align::Center, w + extra);
@@ -466,7 +467,12 @@ namespace {
             }
 
             void bindCell(C2DObject *obj, int index, bool focused) override {
-                const Item &it = Traits::catalog(screen->app).items()[(size_t) screen->visible[(size_t) index]];
+                const auto &items = Traits::catalog(screen->app).items();
+                if (index < 0 || index >= (int) screen->visible.size()
+                    || screen->visible[(size_t) index] >= (int) items.size()) {
+                    return;   // NG28: a list rebuilt after a refresh (never an index of the list before)
+                }
+                const Item &it = items[(size_t) screen->visible[(size_t) index]];
                 for (auto &c: cells) {
                     if (c.root != obj) {
                         continue;
@@ -480,10 +486,9 @@ namespace {
                     c.poster->setDownloaded(Traits::downloaded(screen->app, it));
                     c.poster->setFocused(focused);
                     c.poster->setDimmed(!focused);
-                    c.title->setText(Traits::title(it));
-                    c.title->setColor(focused ? theme::textStrong() : theme::textMuted());
-                    c.title->setWeight(focused ? ui::Weight::SemiBold : ui::Weight::Regular);
-                    c.meta->setText(focused ? Traits::meta(screen->app, it) : "");
+                    c.title->setText(focused ? Traits::title(it) : "");
+                    const float line = std::round((float) theme::LABEL * 1.5f);
+                    c.meta->setText(focused && c.title->height() < line ? Traits::meta(screen->app, it) : "");
                 }
             }
 
@@ -526,7 +531,13 @@ namespace {
                 return nullptr;
             }
             int i = std::min(std::max(grid->selected(), 0), (int) visible.size() - 1);
-            return &Traits::catalog(app).items()[(size_t) visible[(size_t) i]];
+            const auto &items = Traits::catalog(app).items();
+            // NG28: `visible` is rebuilt after the catalog changed (sync): until then it may hold indices of the list
+            // before (a refreshed Stremio list is shorter: its first page again)
+            if (visible[(size_t) i] < 0 || visible[(size_t) i] >= (int) items.size()) {
+                return nullptr;
+            }
+            return &items[(size_t) visible[(size_t) i]];
         }
 
         std::string selectedId() const {
@@ -588,21 +599,42 @@ namespace {
             if (row == currentRow && !force) {
                 return;
             }
-            if (currentRow >= 0 && !visible.empty()) {
-                lastInCategory[currentRow] = selectedId();
+            // NG28: the title shown as selected, as it was noted when it was (refreshInfo), never read through
+            // `visible`, which may still index the catalog before this change
+            if (currentRow >= 0 && !shownId.empty()) {
+                lastInCategory[currentRow] = shownId;
             }
-            std::string keep = force ? selectedId() : lastInCategory[row];
+            const bool same = force && row == currentRow;
+            if (!same) {
+                restoreId.clear();
+            }
+            std::string keep = !restoreId.empty() ? restoreId : force ? shownId : lastInCategory[row];
+            // NG28: a refreshed list without the selected title keeps the place instead (never back to the first)
+            const int place = !restoreId.empty() ? restorePlace : same ? grid->selected() : 0;
             currentRow = row;
             visible = itemsOf(row);
-            int index = 0;
+            int index = std::max(0, std::min(place, (int) visible.size() - 1));
+            bool found = false;
             if (!keep.empty()) {
                 const auto &items = Traits::catalog(app).items();
                 for (size_t i = 0; i < visible.size(); i++) {
                     if (Traits::id(items[(size_t) visible[i]]) == keep) {
                         index = (int) i;
+                        found = true;
                         break;
                     }
                 }
+            }
+            // NG28: a refreshed Stremio list starts with its first page again: until the title (or its place) is
+            // reached again, its next pages are read (loadMoreIfNear: the selection waits at the list's end)
+            if (same && !found && !keep.empty() && place >= (int) visible.size() && hasMorePages()) {
+                if (restoreId.empty()) {
+                    LOG_I("browse", "refreshed list: title %d not in its first %zu, reading on", place + 1, visible.size());
+                }
+                restoreId = keep;
+                restorePlace = place;
+            } else {
+                restoreId.clear();
             }
             grid->setSelected(index);
             if (row >= FIRST_CATEGORY_ROW && row - FIRST_CATEGORY_ROW < (int) Traits::catalog(app).categories().size()) {
@@ -643,6 +675,7 @@ namespace {
                 }
             }
             refreshState();
+            loadMoreIfNear();   // NG28: a page arrived and the selection is still near the end, or a list just opened
         }
 
         void refreshState() {
@@ -668,7 +701,9 @@ namespace {
             // the counts are on the header line already: the status only says where the list comes from
             std::string status;
             if (!cat.empty()) {
-                status = st.refreshing ? tr("browse.refreshing") : st.fromCache ? tr("browse.saved_list") : "";
+                status = st.refreshing ? tr("browse.refreshing")
+                         : app.vod().loadingMore(Traits::TYPE == ContentType::Movie) ? tr("browse.loading_more")
+                         : st.fromCache ? tr("browse.saved_list") : "";
             }
             if (!st.message.empty() && !cat.empty()) {
                 status = st.message;
@@ -690,6 +725,7 @@ namespace {
         }
 
         void refreshInfo() {
+            shownId = selectedId();   // NG28: what selectCategory keeps when the list changes
             // the header line: the open category, complete, with its count and order
             int dummy = 0;
             int row = currentRow < 0 ? ALL_ROW : currentRow;
@@ -768,6 +804,9 @@ namespace {
         }
 
         void refreshCatalog() {
+            // NG28: posters that could not be loaded are tried again (those shown stay: the cache is kept)
+            app.images().retryFailed();
+            requestImages(true);
             refreshRequested = true;
             refreshSeen = Traits::status(app).refreshes;
             Traits::refresh(app);
@@ -821,22 +860,54 @@ namespace {
             grid->setFocused(focus == 1);
             if (focus == 0) {
                 hints->setHints({{A::Confirm, tr("common.open")}, {A::Tabs, tr("live.category")},
-                                 {A::Search, tr("home.search")}, {A::Options, tr("browse.sort")},
+                                 {A::Search, tr("home.search")}, {A::Options, tr("browse.options_hint")},
                                  {A::Back, tr("common.back")}});
             } else {
                 hints->setHints({{A::Details, tr("browse.details")}, {A::Favorite, tr("common.favorite")},
                                  {A::Tabs, tr("live.category")},
-                                 {A::Options, tr("browse.sort")}, {A::Back, tr("live.categories")}});
+                                 {A::Options, tr("browse.options_hint")}, {A::Back, tr("live.categories")}});
             }
             categoryList->reload();   // rail texts step back while the grid has the focus
             refreshInfo();
         }
 
         void moved(bool repeating) {
+            restoreId.clear();   // NG28: the viewer moved: no earlier place is waited for any more
             refreshInfo();
             lastMoveAt = app.now();
             prefetchPending = true;
             requestImages(!repeating);
+            loadMoreIfNear();
+        }
+
+        // NG28: a Stremio category's next page once the selection is within MORE_AHEAD cells of its end, so that its
+        // titles are there before they are reached (one page at a time: VodLibrary; "All": any category with more)
+        // the open list is an add-on category (or "All") with pages still to read
+        bool hasMorePages(std::string *category = nullptr) {
+            if (!app.session().profile.isAddon()) {
+                return false;
+            }
+            std::string c;
+            if (currentRow >= FIRST_CATEGORY_ROW && !currentCategoryId.empty()) {
+                c = currentCategoryId;
+            } else if (currentRow != ALL_ROW) {
+                return false;   // Recently added, Continue watching, Favorites: not an add-on's list
+            }
+            if (category != nullptr) {
+                *category = c;
+            }
+            return app.vod().hasMore(Traits::TYPE == ContentType::Movie, c);
+        }
+
+        void loadMoreIfNear() {
+            std::string category;
+            if (visible.empty() || !hasMorePages(&category)) {
+                return;
+            }
+            const bool movies = Traits::TYPE == ContentType::Movie;
+            if (grid->selected() + MORE_AHEAD >= (int) visible.size()) {
+                app.vod().loadMore(app.session().profile, movies, category);
+            }
         }
 
         void requestImages(bool prefetch) {
@@ -845,7 +916,7 @@ namespace {
                 const auto &items = Traits::catalog(app).items();
                 int n = (int) visible.size();
                 auto add = [&](int i) {
-                    if (i >= 0 && i < n) {
+                    if (i >= 0 && i < n && visible[(size_t) i] >= 0 && visible[(size_t) i] < (int) items.size()) {
                         req.push_back({ImageKind::Poster, Traits::image(items[(size_t) visible[(size_t) i]])});
                     }
                 };
@@ -855,8 +926,11 @@ namespace {
                 for (int i = first; i <= last; i++) {
                     add(i);
                 }
-                for (int d = 1; prefetch && d <= L::COLUMNS; d++) {   // one row below and above
+                // NG28: two rows below (where the selection usually goes) and one above, once scrolling pauses
+                for (int d = 1; prefetch && d <= 2 * L::COLUMNS; d++) {
                     add(last + d);
+                }
+                for (int d = 1; prefetch && d <= L::COLUMNS; d++) {
                     add(first - d);
                 }
             }
@@ -887,6 +961,9 @@ namespace {
         bool prefetchPending = true;
         SortMode sortMode = SortMode::Provider;
         std::string currentCategoryId;
+        std::string shownId;            // NG28: the selected title's id, noted whenever the selection is shown
+        std::string restoreId;          // NG28: after a refresh: the title read on for (its pages), "" when none
+        int restorePlace = 0;           // ... and its place in the list before
         bool refreshRequested = false;
         unsigned refreshSeen = 0;
         std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);

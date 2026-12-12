@@ -1,0 +1,32 @@
+Production integration preparation (host only; stable V7 remains unchanged)
+
+Physical evidence on firmware13.02 proves the tested Piglet environment is
+sufficient for the queue and AVC decoding. Loading GnmDriver alone was not
+sufficient in the headless environment. This does not prove Piglet itself is
+mandatory: the separate native GPU companion tests an upstream graphics setup.
+Do not move decoder initialization onto a worker or replace graphics startup
+until that complete environment has its own physical evidence.
+
+integration_policy.c/h and test_policy.c implement default-off evidence gates,
+model/firmware/renderer matching, measured performance headroom, native error
+fallback state, next-IDR recovery, clock discontinuities and33-bit PTS unwrap.
+They are not linked into either V7 or the console diagnostics. A memory query
+never enables hardware. Production activation also requires a separate real
+player integration validation flag; isolated suite passes cannot set it.
+
+For future demux integration, retain FFmpeg software decoding and existing URL,
+HTTP/HLS/IPTV/Stremio handling. Normalize AVC length-prefixed packets to AnnexB,
+carry SPS/PPS and PTS/DTS, and preserve packet ownership through errors.
+Videodec2 FrameBuffer.isAccepted transfers OUTPUT BUFFER ownership; it cannot
+justify replaying or dropping an input AU. Unknown consumption needs IDR-based
+recovery. Drain/cancel must precede releasing GPU surface leases; a synchronous
+blocked call requires process recovery rather than freeing active memory.
+
+Reuse native NV12 GPU sampling only after full RGB and completion checks pass.
+The bounded SSE staging path is a candidate for retaining the Piglet renderer.
+Keep subtitle composition and the audio master clock on the existing path;
+schedule video by presentation timestamps. Recreate a decoder for supported
+resolution changes, reset epochs on seek/HLS discontinuity, and switch to
+software if codec/profile/depth/layout, performance or ownership is unverified.
+Actual network delivery, audio sync, subtitles, in-band reconfiguration and
+runtime FFmpeg fallback are explicitly untested by this isolated application.

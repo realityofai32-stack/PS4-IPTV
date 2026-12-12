@@ -1,0 +1,26 @@
+# NG27: an add-on film whose source is a torrent (session.sh torrent: mock_source.py /t + a local seeder): the
+# peer-to-peer notice, Allow, the preparation, playback with the torrent's own Turkish subtitles
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+shot details
+press right 1
+wait 0.5
+press x 1
+wait 3
+shot before-play
+press x 1
+wait 3
+shot consent
+press right 1
+wait 0.3
+press x 1
+wait 1.5
+shot preparing
+wait 12
+shot playing
+wait 10
+shot playing-later
+quit

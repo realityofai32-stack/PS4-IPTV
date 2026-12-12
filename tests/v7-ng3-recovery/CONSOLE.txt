@@ -1,0 +1,18 @@
+V7 Player NG3 Console Follow-up
+
+1. Use the checkpoint's PHYSICAL-TEST.txt. Install the player over the
+   existing IPTV00002 title. Keep /data/PS4IPTV and the old packages.
+2. Start V7 and open Settings > Advanced. The first two rows are Console
+   test and Build. The Build value must match this package's title.
+3. With validation-media-ng3 at the top of the USB stick, open Console
+   test and press X. Media already on the stick can be reused. The extra
+   motion-720p30.mp4 enables the 720p30-to-60 case. Copy ng3f-hls as a
+   folder for the local fMP4 HLS resume and Turkish-audio test. Copy
+   motion-1080p-h264-high10.mkv for the software H.264 High 10 test.
+   Missing files are marked skipped. Progress is saved before each stage.
+   Three playback cases use the same lower-latency filter as Live TV.
+4. If V7 closes, reopen it and resume from the same screen. Leave
+   Triangle alone during recovery. It resets the test's progress.
+5. Keep the USB stick connected until results have been copied. Use
+   Settings > Advanced > Copy log to USB for the player log as well.
+   Results distinguish interpolation output from CPU-observed swaps.

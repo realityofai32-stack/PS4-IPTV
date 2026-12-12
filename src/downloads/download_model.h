@@ -52,7 +52,9 @@ namespace dl {
         SizeMismatch,       // the finished file does not have the announced size
         RestartNeeded,      // the server cannot resume: restarting from 0 needs the user's confirmation
         ProfileMissing,     // the profile of a queued download was deleted / changed
-        FileMissing         // a completed file is no longer on the disk
+        FileMissing,        // a completed file is no longer on the disk
+        NoPeers,            // NG27: a torrent nobody shares (or whose peers send nothing) for a long time
+        TorrentInvalid      // NG27: the torrent has no such video, or its details are invalid
     };
 
     struct Item {
@@ -87,6 +89,14 @@ namespace dl {
         int64_t order = 0;            // queue order (lower first)
         int attempts = 0;             // consecutive failed attempts (retry backoff)
         double retryAt = 0;           // monotonic time of the next automatic attempt (not saved)
+        // NG27: a torrent download (Stremio add-ons): its address (torrent/magnet.h canonicalMagnet with trackers:
+        // never a credential) and the file the add-on named; "" = an HTTP download. Its data is downloaded into
+        // temp/torrents/<info hash>/ (torrent/cache.h layout) and the finished file renamed into movies/ or episodes/
+        std::string torrent;
+        int torrentFile = -1;
+        std::string torrentName;      // the file name the add-on gave ("" = none)
+
+        bool isTorrent() const { return !torrent.empty(); }
     };
 
     // ------------------------------------------------------------------ identity / file names

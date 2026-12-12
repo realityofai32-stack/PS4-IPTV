@@ -13,6 +13,7 @@
 #include <winioctl.h>
 #endif
 
+#include "../../src/downloads/season_plan.h"
 #include "check.h"
 #include "../../src/app/offline.h"
 #include "../../src/app/vod_progress.h"
@@ -67,6 +68,7 @@ namespace {
         int64_t dropAfter = -1;       // this request ends (network error) after this many body bytes
         int64_t hookAfter = -1;       // calls hook once after this many body bytes
         std::function<void()> hook;
+        std::function<void()> afterRun;   // called once when a request has ended, before its result is used
         size_t chunk = 16 * 1024;
         double *clock = nullptr;      // advanced by secondsPerChunk for every body chunk
         double secondsPerChunk = 0;
@@ -78,6 +80,16 @@ namespace {
         std::vector<std::string> urls;
 
         TransferResult run(const TransferRequest &req, TransferSink &sink) override {
+            TransferResult r = transfer(req, sink);
+            if (afterRun) {
+                std::function<void()> f;
+                f.swap(afterRun);
+                f();
+            }
+            return r;
+        }
+
+        TransferResult transfer(const TransferRequest &req, TransferSink &sink) {
             offsets.push_back(req.offset);
             ifRanges.push_back(req.ifRange);
             urls.push_back(req.url);
@@ -175,6 +187,9 @@ namespace {
         double now = 100;
         int64_t free = 100ll * 1024 * 1024 * 1024;
         std::unique_ptr<DownloadManager> mgr;
+        // NG27: torrent downloads (a fake transfer; the real one: tests/torrent)
+        std::function<TorrentResult(const TorrentJob &)> torrentFn;
+        std::vector<std::string> discarded;
 
         explicit Harness(const char *name, bool fresh = true) {
             dir = fresh ? freshDir(name) : fs::join(std::getenv("PS4IPTV_TEST_TMP") ? std::getenv("PS4IPTV_TEST_TMP") : ".", name);
@@ -194,6 +209,8 @@ namespace {
             };
             c.syncEvery = 64 * 1024;
             c.spaceCheckEvery = 64 * 1024;
+            c.torrentTransfer = [this](const TorrentJob &j) { return torrentFn ? torrentFn(j) : TorrentResult(); };
+            c.torrentDiscard = [this](const Item &i) { discarded.push_back(i.key); };
             mgr.reset(new DownloadManager(c));
             mgr->setProfiles({creds()});
         }
@@ -620,6 +637,137 @@ TEST(downloads_cancel_and_delete_keep_progress) {
     CHECK(lib.isFavorite(iptv::ContentType::Movie, "11"));
     CHECK(lib.progressOf(iptv::ContentType::Movie, "11") != nullptr);
     CHECK_EQ(lib.progressOf(iptv::ContentType::Movie, "11")->position, 1215.0);
+}
+
+// A cancel, a pause and a delete that arrive at the very end of a transfer, or just before a video starts / the app
+// exits. (Until NG1 a cancel during the last bytes deleted the finished file, and a video starting undid a cancel or a
+// pause the transfer had not acted on yet.)
+TEST(downloads_stop_requests_at_the_worst_moment) {
+    const std::string key = makeKey("p1", Kind::Movie, "1");
+    {
+        Harness h("dl_race_cancel_done");
+        h.mgr->load(true, nullptr);
+        h.mgr->enqueue(Harness::movie("1"));
+        h.transport.hookAfter = h.transport.size;   // every byte has arrived
+        h.transport.hook = [&] { h.mgr->cancel(key); };
+        h.mgr->step();
+        Item it = h.get("1");
+        if (it.state == State::Completed) {
+            CHECK(fs::exists(h.finalPath("1")));    // it completed first: kept
+        } else {
+            CHECK(it.key.empty() && !fs::exists(h.finalPath("1")) && !fs::exists(h.partPath("1")));   // cancelled in time
+        }
+        CHECK_EQ(it.state == State::Completed, fs::exists(h.finalPath("1")));
+    }
+    {
+        // every byte is here already (paused at the very end, the size never announced): the next request's answer
+        // (416) completes the download, and the cancel arrives just then
+        Harness h("dl_race_cancel_final");
+        h.mgr->load(true, nullptr);
+        h.transport.sendLength = false;
+        for (const char *id: {"1", "2"}) {
+            const std::string k = makeKey("p1", Kind::Movie, id);
+            h.mgr->enqueue(Harness::movie(id));
+            h.transport.hookAfter = h.transport.size;
+            h.transport.hook = [&] { h.mgr->pause(k); };
+            h.mgr->step();
+            CHECK(h.get(id).state == State::Paused && h.get(id).downloadedBytes == h.transport.size);
+            h.transport.hook = nullptr;
+            h.mgr->resume(k);
+            const bool remove = std::string(id) == "2";
+            h.transport.afterRun = [&, remove] {
+                if (remove) {
+                    h.mgr->remove(k);
+                } else {
+                    h.mgr->cancel(k);
+                }
+            };
+            h.mgr->step();
+            if (remove) {   // a delete at that moment does delete it
+                CHECK(h.get(id).key.empty() && !fs::exists(h.finalPath(id)) && !fs::exists(h.partPath(id)));
+            } else {        // a cancel keeps the finished file
+                CHECK(h.get(id).state == State::Completed && fs::exists(h.finalPath(id)));
+            }
+        }
+    }
+    for (int exit = 0; exit < 2; exit++) {
+        Harness h(exit ? "dl_race_exit" : "dl_race_play");
+        h.mgr->load(true, nullptr);
+        auto interrupt = [&] {
+            if (exit) {
+                h.mgr->shutdown();
+            } else {
+                h.mgr->setPlaybackActive(true);
+            }
+        };
+        h.mgr->enqueue(Harness::movie("1"));
+        h.transport.hookAfter = 50000;
+        h.transport.hook = [&] {
+            h.mgr->cancel(key);
+            h.mgr->pause(key);       // a weaker request after a cancel changes nothing
+            interrupt();
+        };
+        h.mgr->step();
+        CHECK(h.mgr->items().empty() && !fs::exists(h.partPath("1")));
+        if (!exit) {
+            h.mgr->setPlaybackActive(false);
+            h.mgr->enqueue(Harness::movie("1"));
+            h.transport.hookAfter = 50000;
+            h.transport.hook = [&] {
+                h.mgr->pause(key);
+                interrupt();
+            };
+            h.mgr->step();
+            h.mgr->setPlaybackActive(false);
+            CHECK(h.get("1").state == State::Paused && !h.mgr->step());   // stays paused after the video
+        }
+    }
+    {
+        // a pause while the connection is lost
+        Harness h("dl_race_network");
+        h.mgr->load(true, nullptr);
+        h.mgr->enqueue(Harness::movie("1"));
+        h.transport.dropAfter = 60000;
+        h.transport.afterRun = [&] { h.mgr->pause(key); };
+        h.mgr->step();
+        CHECK(h.get("1").state == State::Paused);
+    }
+}
+
+TEST(downloads_batch_actions) {
+    Harness h("dl_batch");
+    CHECK(h.mgr->load(true, nullptr));
+    auto k = [](const char *id) { return makeKey("p1", Kind::Movie, id); };
+    h.mgr->enqueue(Harness::movie("done"));
+    h.mgr->step();
+    CHECK(h.get("done").state == State::Completed);
+    for (const char *id: {"a", "b", "c", "d"}) {
+        h.mgr->enqueue(Harness::movie(id));
+    }
+    // together, while "a" downloads: the finished one and the ones not selected stay
+    DownloadManager::Batch r;
+    h.transport.hookAfter = 50000;
+    h.transport.hook = [&] { r = h.mgr->cancelAll({k("a"), k("b"), k("done"), k("gone")}); };
+    CHECK(h.mgr->step());
+    CHECK(r.changed == 2 && r.completed == 1 && r.restartNeeded == 0);
+    CHECK_EQ((int) h.mgr->items().size(), 3);
+    CHECK(h.get("a").key.empty() && h.get("b").key.empty() && !fs::exists(h.partPath("a")));
+    CHECK(h.get("done").state == State::Completed && fs::exists(h.finalPath("done")));
+    Totals t = h.mgr->totals();
+    CHECK(t.completed == 1 && t.active == 2 && t.partialBytes == 0 && t.completedBytes == h.transport.size);
+    // the saved list says the same after a restart
+    h.make();
+    CHECK(h.mgr->load(true, nullptr));
+    CHECK(h.mgr->items().size() == 3 && h.get("a").key.empty() && h.get("c").state == State::Queued);
+
+    r = h.mgr->pauseAll({k("c"), k("d"), k("done")});
+    CHECK(r.changed == 2 && r.completed == 1);
+    CHECK(h.get("c").state == State::Paused && h.get("d").state == State::Paused && !h.mgr->step());
+    CHECK_EQ(h.mgr->pauseAll({k("c")}).changed, 0);   // already paused
+    r = h.mgr->resumeAll({k("c"), k("done")});
+    CHECK(r.changed == 1 && r.completed == 1 && h.get("c").state == State::Queued);
+    CHECK(h.get("d").state == State::Paused);         // not selected
+    CHECK_EQ(h.mgr->resumeAll({k("c")}).changed, 0);  // already queued
 }
 
 TEST(downloads_queue_order_one_at_a_time) {
@@ -1106,4 +1254,253 @@ TEST(downloads_progress_rate_is_ui_rate_not_callback_rate) {
     // 2 s at 4 updates per second + a few state changes; never one per callback
     CHECK(changes >= 6 && changes <= 16);
     CHECK_EQ(h.mgr->transferStats().callbacks, (int64_t) 400);
+}
+
+// ---------------------------------------------------------------------- whole seasons (downloads/season_plan.h)
+
+namespace {
+    std::vector<Item> seasonEpisodes(int count) {
+        std::vector<Item> out;
+        for (int i = 1; i <= count; i++) {
+            Item it = Harness::movie("e" + std::to_string(i));
+            it.kind = Kind::Episode;
+            it.seriesId = "s9";
+            it.seriesName = "Show";
+            it.season = 2;
+            it.episode = i;
+            out.push_back(it);
+        }
+        return out;
+    }
+
+    SeasonStatus statusOf(Harness &h, const std::vector<Item> &eps) {
+        std::vector<std::string> ids;
+        for (const Item &e: eps) {
+            ids.push_back(e.contentId);
+        }
+        return seasonStatus(h.mgr->items(), h.mgr->live(), "p1", ids);
+    }
+}
+
+TEST(downloads_season_queue_duplicates_pause_cancel_and_restart) {
+    Harness h("dl_season");
+    CHECK(h.mgr->load(true, nullptr));   // as at startup: creates the folders the manifest is saved in
+    std::vector<Item> eps = seasonEpisodes(4);
+    eps.push_back(eps[0]);   // a provider listing an episode twice: one download
+    CHECK(h.mgr->enqueue(eps[1]) == DownloadManager::Enqueue::Added);   // queued on its own before
+    SeasonStatus s = statusOf(h, eps);
+    CHECK(s.total == 4 && s.missing == 3 && s.running == 1 && s.canQueue());
+    SeasonQueued q = queueSeason(*h.mgr, eps);
+    CHECK(q.added == 3 && q.resumed == 0 && !q.noSpace && !q.noProfile);
+    CHECK_EQ((int) h.mgr->items().size(), 4);
+    q = queueSeason(*h.mgr, eps);   // again: nothing is added twice
+    CHECK(q.added == 0 && q.resumed == 0);
+    CHECK_EQ((int) h.mgr->items().size(), 4);
+    s = statusOf(h, eps);
+    CHECK(s.running == 4 && !s.canQueue() && (int) s.active.size() == 4);
+    Item first = h.get("e1", Kind::Episode);
+    CHECK(first.season == 2 && first.episode == 1 && first.seriesId == "s9" && first.seriesName == "Show");
+
+    // pause the season, then "resume" queues the same entries again
+    CHECK_EQ(h.mgr->pauseAll(s.active).changed, 4);
+    s = statusOf(h, eps);
+    CHECK(s.paused == 4 && s.running == 0 && s.canQueue());
+    // a restart of the app keeps the season in the manifest
+    h.make();
+    std::string warning;
+    CHECK(h.mgr->load(true, &warning));
+    CHECK(statusOf(h, eps).paused == 4);
+    q = queueSeason(*h.mgr, eps);
+    CHECK(q.added == 0 && q.resumed == 4);
+
+    // cancelling what is unfinished forgets exactly those
+    CHECK_EQ(h.mgr->cancelAll(statusOf(h, eps).unfinished).changed, 4);
+    s = statusOf(h, eps);
+    CHECK(s.missing == 4 && s.unfinished.empty() && h.mgr->items().empty());
+}
+
+TEST(downloads_season_stops_at_no_space_and_missing_profile) {
+    Harness h("dl_season_space");
+    CHECK(h.mgr->load(true, nullptr));   // as at startup: creates the folders the manifest is saved in
+    std::vector<Item> eps = seasonEpisodes(3);
+    h.free = 1024;   // under the safety margin
+    SeasonQueued q = queueSeason(*h.mgr, eps);
+    CHECK(q.noSpace && q.added == 0 && h.mgr->items().empty());
+    h.free = 100ll * 1024 * 1024 * 1024;
+    h.mgr->setProfiles({});
+    q = queueSeason(*h.mgr, eps);
+    CHECK(q.noProfile && q.added == 0);
+    h.mgr->setProfiles({Harness::creds()});
+    q = queueSeason(*h.mgr, eps);
+    CHECK(q.added == 3);
+    // playback: queued episodes do not start
+    h.mgr->setPlaybackActive(true);
+    h.mgr->step();
+    CHECK(statusOf(h, eps).running == 3);
+    CHECK_EQ(h.mgr->totals().completed, 0);
+}
+
+TEST(downloads_season_status_mixed_states) {
+    std::vector<Item> eps = seasonEpisodes(5);
+    std::vector<Item> items;
+    const State states[] = {State::Completed, State::Downloading, State::Failed, State::Paused};
+    for (int i = 0; i < 4; i++) {
+        Item it = eps[(size_t) i];
+        it.key = makeKey("p1", Kind::Episode, it.contentId);
+        it.state = states[i];
+        it.downloadedBytes = 100;
+        items.push_back(it);
+    }
+    items[3].problem = Problem::RestartNeeded;   // only the user may restart that one from 0
+    LiveProgress live;
+    live.key = items[1].key;
+    live.bytes = 250;
+    SeasonStatus s = seasonStatus(items, live, "p1", {"e1", "e2", "e3", "e4", "e5"});
+    CHECK(s.total == 5 && s.completed == 1 && s.running == 1 && s.failed == 1 && s.paused == 1 && s.missing == 1);
+    CHECK(s.restartNeeded == 1 && s.canQueue() && s.doneBytes == 100 + 250 + 100 + 100);
+    CHECK((int) s.unfinished.size() == 3);   // never the completed one
+    // another profile's episode with the same id is not this season's
+    CHECK(seasonStatus(items, live, "p2", {"e1"}).missing == 1);
+}
+
+
+// ---------------------------------------------------------------------- NG27: torrent downloads
+
+namespace {
+    Item torrentMovie(const std::string &id) {
+        Item it = Harness::movie(id);
+        it.profileId = "stremio-collection";   // iptv::ADDON_LIBRARY_ID: no account
+        it.profileName = "Add-ons";
+        it.torrent = "magnet:?xt=urn:btih:c9e15763f722f23e98a29decdfae341b98d53056&so=2&tr=udp%3A%2F%2Ft.example.org%3A80";
+        it.torrentFile = 2;
+        it.torrentName = "Film.2008.1080p.mkv";
+        return it;
+    }
+
+    bool writeBytes(const std::string &path, int64_t n) {
+        std::FILE *f = std::fopen(path.c_str(), "wb");
+        if (f == nullptr) {
+            return false;
+        }
+        std::string block(4096, 'x');
+        for (int64_t w = 0; w < n; w += 4096) {
+            std::fwrite(block.data(), 1, (size_t) std::min<int64_t>(4096, n - w), f);
+        }
+        std::fclose(f);
+        return true;
+    }
+}
+
+TEST(downloads_torrent_completes_and_is_remembered) {
+    Harness h("dl-torrent-complete");
+    CHECK(h.mgr->load(true, nullptr));
+    int64_t seenDone = -1;
+    h.torrentFn = [&](const TorrentJob &j) {
+        CHECK(j.item.torrentFile == 2 && j.item.torrentName == "Film.2008.1080p.mkv" && j.item.profileTag.empty());
+        j.progress(500, 1000, 250);
+        Item mid;
+        h.mgr->get(j.item.key, mid);
+        seenDone = mid.downloadedBytes;
+        TorrentResult r;
+        r.end = writeBytes(j.partPath, 1000) ? TorrentResult::End::Completed : TorrentResult::End::Fail;
+        r.done = r.total = 1000;
+        return r;
+    };
+    CHECK(h.mgr->enqueue(torrentMovie("tt1")) == DownloadManager::Enqueue::Added);   // no account needed
+    CHECK(h.mgr->step());
+    Item d;
+    CHECK(h.mgr->get(makeKey("stremio-collection", Kind::Movie, "tt1"), d));
+    CHECK(d.state == State::Completed && d.downloadedBytes == 1000 && seenDone == 500);
+    CHECK_EQ(fs::fileSize(fs::join(fs::join(h.dir, "movies"), "movie_tt1.mkv")), (int64_t) 1000);
+    // the manifest keeps the torrent's address, file and name
+    Harness again("dl-torrent-complete", false);
+    CHECK(again.mgr->load(true, nullptr));
+    Item back;
+    CHECK(again.mgr->get(d.key, back));
+    CHECK(back.isTorrent() && back.torrent == d.torrent && back.torrentFile == 2 && back.torrentName == d.torrentName
+          && back.state == State::Completed);
+    // deleted: the media, its subtitle files and the torrent's folder
+    writeBytes(fs::join(fs::join(h.dir, "movies"), "movie_tt1.tur.srt"), 10);
+    writeBytes(fs::join(fs::join(h.dir, "movies"), "movie_tt10.mkv"), 10);   // another download's: kept
+    CHECK(again.mgr->remove(d.key));
+    CHECK(!fs::exists(fs::join(fs::join(h.dir, "movies"), "movie_tt1.mkv")));
+    CHECK(!fs::exists(fs::join(fs::join(h.dir, "movies"), "movie_tt1.tur.srt")));
+    CHECK(fs::exists(fs::join(fs::join(h.dir, "movies"), "movie_tt10.mkv")));
+    CHECK(again.discarded.size() == 1 && again.discarded[0] == d.key);
+}
+
+TEST(downloads_torrent_problems) {
+    Harness h("dl-torrent-problems");
+    CHECK(h.mgr->load(true, nullptr));
+    TorrentResult next;
+    h.torrentFn = [&](const TorrentJob &) { return next; };
+    // nobody shares it: retried later, not failed at once
+    next.end = TorrentResult::End::Retry;
+    next.problem = Problem::NoPeers;
+    next.done = 300;
+    next.total = 1000;
+    CHECK(h.mgr->enqueue(torrentMovie("tt2")) == DownloadManager::Enqueue::Added);
+    CHECK(h.mgr->step());
+    Item d;
+    h.mgr->get(makeKey("stremio-collection", Kind::Movie, "tt2"), d);
+    CHECK(d.state == State::Queued && d.problem == Problem::NoPeers && d.downloadedBytes == 300 && d.retryAt > h.now);
+    CHECK(std::string(problemKey(Problem::NoPeers)) == "no_peers" && problemFromKey("no_peers") == Problem::NoPeers);
+    // the torrent has no such episode: failed for good
+    next.end = TorrentResult::End::Fail;
+    next.problem = Problem::TorrentInvalid;
+    h.now = d.retryAt + 1;
+    CHECK(h.mgr->step());
+    h.mgr->get(d.key, d);
+    CHECK(d.state == State::Failed && d.problem == Problem::TorrentInvalid);
+    // finished but the file is not the size the torrent says: not accepted
+    next.end = TorrentResult::End::Completed;
+    next.problem = Problem::None;
+    next.done = next.total = 2000;
+    h.torrentFn = [&](const TorrentJob &j) {
+        writeBytes(j.partPath, 1500);
+        return next;
+    };
+    h.mgr->resume(d.key);
+    CHECK(h.mgr->step());
+    h.mgr->get(d.key, d);
+    CHECK(d.state == State::Failed && d.problem == Problem::SizeMismatch);
+    // cancelled: forgotten, its torrent folder removed
+    h.mgr->cancel(d.key);
+    CHECK(!h.mgr->get(d.key, d) && h.discarded.size() == 1);
+}
+
+TEST(downloads_torrent_interrupted_resumes) {
+    {
+        Harness h("dl-torrent-interrupted");
+        CHECK(h.mgr->load(true, nullptr));
+        h.torrentFn = [&](const TorrentJob &j) {
+            j.progress(700, 1000, 100);
+            h.mgr->shutdown();   // the app closes while it downloads
+            TorrentResult r;
+            r.end = TorrentResult::End::Stopped;
+            r.done = 700;
+            r.total = 1000;
+            return r;
+        };
+        CHECK(h.mgr->enqueue(torrentMovie("tt3")) == DownloadManager::Enqueue::Added);
+        CHECK(h.mgr->step());
+        Item d;
+        h.mgr->get(makeKey("stremio-collection", Kind::Movie, "tt3"), d);
+        CHECK(d.state == State::Downloading && d.downloadedBytes == 700);
+    }
+    Harness again("dl-torrent-interrupted", false);
+    CHECK(again.mgr->load(true, nullptr));   // no partial file: nothing cut back, queued again
+    Item d;
+    again.mgr->get(makeKey("stremio-collection", Kind::Movie, "tt3"), d);
+    CHECK(d.state == State::Queued && d.downloadedBytes == 700 && d.expectedBytes == 1000);
+    // a manifest entry whose address is not a magnet link is not trusted
+    std::vector<Item> items;
+    Item bad = torrentMovie("tt4");
+    bad.key = makeKey(bad.profileId, Kind::Movie, "tt4");
+    bad.fileName = "movie_tt4.mkv";
+    bad.torrent = "file:///etc/passwd";
+    items.push_back(bad);
+    std::vector<Item> out;
+    std::string note;
+    CHECK(parseManifest(serializeManifest(items), out, &note) && out.empty() && !note.empty());
 }

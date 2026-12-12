@@ -1,0 +1,202 @@
+--- a/src/player/enhance/motion.cpp	2026-12-08 04:12:13.272315022 +0300
++++ b/src/player/enhance/motion.cpp	2026-12-09 02:33:01.160741842 +0300
+@@ -15,6 +15,9 @@
+ 
+ namespace enhance {
+ 
++    int g_forceSide = 0;
++    const Plane *g_truth = nullptr;   // NG26 EVAL ONLY: the real picture, for the vector-choice oracle   // NG26 EVAL ONLY: 1 = draw from the first picture only, 2 = from the second only
++
+     using namespace kernel;
+ 
+     namespace {
+@@ -1955,6 +1958,64 @@
+         return v;
+     }
+ 
++
++    // NG26 EXP: a robust affine fit of the forward field (detailed, well matched 16x16 blocks)
++    void PairMotion::fitModel() {
++        gmOk = false;
++        std::vector<int> idx;
++        for (int i = 0; i < cols * rows; i++) {
++            if (!detail[0].empty() && detail[0][(size_t) i] >= DETAILED && field[0].cost[(size_t) i] <= 16 * 12) idx.push_back(i);
++        }
++        if ((int) idx.size() < 64) return;
++        std::vector<char> in(idx.size(), 1);
++        double ax[3] = {}, ay[3] = {};
++        for (int it = 0; it < 4; it++) {
++            double S[3][3] = {}, X[3] = {}, Y[3] = {};
++            int n = 0;
++            for (size_t k = 0; k < idx.size(); k++) {
++                if (!in[k]) continue;
++                const int i = idx[k];
++                const double px = (i % cols) * 16 + 8, py = (i / cols) * 16 + 8, f[3] = {1, px / 1000.0, py / 1000.0};
++                for (int a = 0; a < 3; a++) { for (int b = 0; b < 3; b++) S[a][b] += f[a] * f[b]; X[a] += f[a] * field[0].v[(size_t) i].x; Y[a] += f[a] * field[0].v[(size_t) i].y; }
++                n++;
++            }
++            if (n < 64) return;
++            // 3x3 solve (Cramer)
++            auto det3 = [](double m[3][3]) { return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); };
++            const double d = det3(S);
++            if (std::fabs(d) < 1e-9) return;
++            for (int c = 0; c < 3; c++) {
++                double M[3][3];
++                for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) M[a][b] = b == c ? X[a] : S[a][b];
++                ax[c] = det3(M) / d;
++                for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) M[a][b] = b == c ? Y[a] : S[a][b];
++                ay[c] = det3(M) / d;
++            }
++            std::vector<double> res;
++            for (size_t k = 0; k < idx.size(); k++) {
++                const int i = idx[k];
++                const double px = ((i % cols) * 16 + 8) / 1000.0, py = ((i / cols) * 16 + 8) / 1000.0;
++                res.push_back(std::fabs(field[0].v[(size_t) i].x - (ax[0] + ax[1] * px + ax[2] * py)) + std::fabs(field[0].v[(size_t) i].y - (ay[0] + ay[1] * px + ay[2] * py)));
++            }
++            std::vector<double> sorted = res;
++            std::nth_element(sorted.begin(), sorted.begin() + (long) sorted.size() / 2, sorted.end());
++            const double lim = std::max(4.0, 2.5 * sorted[sorted.size() / 2]);
++            int kept = 0;
++            for (size_t k = 0; k < idx.size(); k++) { in[k] = res[k] <= lim; kept += in[k]; }
++            if (it == 3) gmOk = kept >= (int) (0.4 * (double) idx.size());
++        }
++        gm[0] = ax[0]; gm[1] = ax[1] / 1000.0; gm[2] = ax[2] / 1000.0; gm[3] = ay[0]; gm[4] = ay[1] / 1000.0; gm[5] = ay[2] / 1000.0;
++    }
++
++    Vector PairMotion::modelAt(int x, int y, int p256) const {
++        double vx = gm[0] + gm[1] * x + gm[2] * y, vy = gm[3] + gm[4] * x + gm[5] * y;
++        for (int k = 0; k < 2; k++) {   // the vector whose path is at (x, y) at this moment
++            const double sx = x - vx * p256 / 512.0, sy = y - vy * p256 / 512.0;
++            vx = gm[0] + gm[1] * sx + gm[2] * sy; vy = gm[3] + gm[4] * sx + gm[5] * sy;
++        }
++        return vec((int) std::lround(vx), (int) std::lround(vy));
++    }
++
+     bool PairMotion::render(const Image &from, const Image &to, double phase, const Image &out, const Stop *stop,
+                             PictureMaker *maker) {
+         uncertainShare = 1;
+@@ -1970,6 +2031,8 @@
+ 
+         // one vector per 16x16 output block: the best of those whose path crosses it
+         lapStart = clockx::monotonic();
++        static const bool useModel = getenv("R_MODEL") != nullptr, support = getenv("R_SUPPORT") != nullptr;
++        if (useModel) fitModel(); else gmOk = false;
+         findPaths(p256);
+         for (int row = 0; row < rows; row++) {
+             for (int col = 0; col < cols; col++) {
+@@ -1978,6 +2041,7 @@
+                 for (int i = 0; i < pathCount[at]; i++) {
+                     c.add(paths[at * PATHS + (size_t) i]);
+                 }
++                if (gmOk) c.add(modelAt(col * 16 + 8, row * 16 + 8, p256));
+                 if (c.n == 0) {   // nothing passes here (uncovered background): what is around
+                     for (int dy = -1; dy <= 1; dy++) {
+                         for (int dx = -1; dx <= 1; dx++) {
+@@ -2129,11 +2193,31 @@
+                     c.add(around(bc + sx, br));
+                     c.add(around(bc, br + sy));
+                     c.add(around(bc + sx, br + sy));
++                    static const bool raw = getenv("R_RAW") != nullptr, rob = getenv("R_ROBUST") != nullptr;
++                    static const int pen = getenv("R_PEN") ? atoi(getenv("R_PEN")) : 64;
++                    if (gmOk) c.add(modelAt(x + 4, y + 4, p256));
++                    if (raw) {
++                        const size_t n = (size_t) (br * cols + bc);
++                        c.add(field[0].v[n]);
++                        c.add(vec(-field[1].v[n].x, -field[1].v[n].y));
++                    }
+                     if (c.n > 1) {
+                         int best = INT_MAX;
++                        static const int lam = getenv("R_CONS") ? atoi(getenv("R_CONS")) : 0;
++                        auto inconsistency = [&](const Vector &cv) {   // how far the two searches disagree with cv along its path
++                            const int axp = clampi((2 * (x + 4) - part(cv.x, p256)) / 32, 0, cols - 1), ayp = clampi((2 * (y + 4) - part(cv.y, p256)) / 32, 0, rows - 1);
++                            const int bxp = clampi((2 * (x + 4) - part(cv.x, p256) + cv.x) / 32, 0, cols - 1), byp = clampi((2 * (y + 4) - part(cv.y, p256) + cv.y) / 32, 0, rows - 1);
++                            const Vector f = field[0].v[(size_t) (ayp * cols + axp)], b = field[1].v[(size_t) (byp * cols + bxp)];
++                            const int df = std::min(16, std::abs(f.x - cv.x) + std::abs(f.y - cv.y));
++                            const int db = effort.backward ? std::min(16, std::abs(b.x + cv.x) + std::abs(b.y + cv.y)) : df;
++                            return df + db;
++                        };
+                         for (int i = 0; i < c.n; i++) {
+-                            const int penalty = i == 0 ? 0 : 64;
+-                            const int sad = along<8>(a0, b0, x, y, c.v[i], p256, best - penalty);
++                            const int penalty = (i == 0 ? 0 : pen) + lam * inconsistency(c.v[i]);
++                            int robustSad = 0;
++                            const int sad = rob ? (along8Exact(a0, b0, x, y, c.v[i], p256, robustSad), robustSad)
++                                          : support ? along<16>(a0, b0, std::max(0, std::min(w - 16, x - 4)), std::max(0, std::min(h - 16, y - 4)), c.v[i], p256, INT_MAX) / 4
++                                                : along<8>(a0, b0, x, y, c.v[i], p256, best - penalty);
+                             if (sad + penalty < best) {
+                                 // SAD only stops early for a losing candidate.
+                                 best = sad + penalty;
+@@ -2150,6 +2234,40 @@
+                         }
+                     }
+                 }
++                if (g_truth) {   // NG26 EVAL ONLY: the candidate whose two samples' mean is nearest the real picture
++                    Candidates oc;
++                    if (getenv("VO4")) {   // only what the engine compares today
++                        const int sx = (col & 1) ? 1 : -1, sy = (row & 1) ? 1 : -1;
++                        oc.add(around(bc, br)); oc.add(around(bc + sx, br)); oc.add(around(bc, br + sy)); oc.add(around(bc + sx, br + sy));
++                        if (getenv("VO6")) {   // + the searched vectors of the block's own place, both directions
++                            const size_t n = (size_t) (br * cols + bc);
++                            oc.add(field[0].v[n]);
++                            oc.add(vec(-field[1].v[n].x, -field[1].v[n].y));
++                        }
++                        if (getenv("VO9")) {   // + the chosen vectors of all 8 neighbours
++                            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) oc.add(around(bc + dx, br + dy));
++                        }
++                    } else
++                    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
++                        oc.add(around(bc + dx, br + dy));
++                        const size_t n = (size_t) (clampi(br + dy, 0, rows - 1) * cols + clampi(bc + dx, 0, cols - 1));
++                        oc.add(field[0].v[n]);
++                        oc.add(vec(-field[1].v[n].x, -field[1].v[n].y));
++                    }
++                    int bestErr = INT_MAX;
++                    for (int i = 0; i < oc.n; i++) {
++                        const Place pl(x, y, oc.v[i], p256);
++                        int err = 0;
++                        for (int j = 0; j < 8; j++) for (int k = 0; k < 8; k++) {
++                            const int ax = clampi(((pl.ax + 1) >> 1) + k, 0, w - 1), ay = clampi(((pl.ay + 1) >> 1) + j, 0, h - 1);
++                            const int bx = clampi(((pl.bx + 1) >> 1) + k, 0, w - 1), by = clampi(((pl.by + 1) >> 1) + j, 0, h - 1);
++                            const int m = (a0.row(ay)[ax] * (256 - p256) + b0.row(by)[bx] * p256 + 128) >> 8;
++                            err += std::abs(m - g_truth->row(std::min(h - 1, y + j))[std::min(w - 1, x + k)]);
++                        }
++                        if (err < bestErr) { bestErr = err; v = oc.v[i]; }
++                    }
++                    difference = INT_MAX;
++                }
+                 fine[at] = v;
+                 if (difference == INT_MAX) {
+                     difference = along<8>(a0, b0, x, y, v, p256, INT_MAX);
+@@ -2189,14 +2307,15 @@
+         }
+ 
+         // the picture itself
+-        Painter paint{from, to, out, fine.data(), smooth.data(), drawnStill.data(), fc, fr, p256, effort, phase <= 0.5,
+-                      clampi((int) std::lround((phase <= 0.5 ? phase : 1 - phase) * 16), 0, 8),
+-                      clampi((int) std::lround(phase * 16), 0, 16)};
++        Painter paint{from, to, out, fine.data(), smooth.data(), drawnStill.data(), fc, fr, p256, effort,
++                      g_forceSide ? g_forceSide == 1 : phase <= 0.5,
++                      g_forceSide ? 0 : clampi((int) std::lround((phase <= 0.5 ? phase : 1 - phase) * 16), 0, 8),
++                      g_forceSide ? (g_forceSide == 1 ? 0 : 16) : clampi((int) std::lround(phase * 16), 0, 16)};
+         const PaintJob job{from, to, out, fine.data(), smooth.data(), drawnStill.data(), fc, fr, p256, paint.farWeight,
+                            paint.toWeight, paint.nearIsFrom, effort.overlap, effort.broadcast, effort.halfPixel,
+                            &waited};
+         int token = -1;
+-        const PictureMaker::Made made = maker ? maker->paint(job, stop, token) : PictureMaker::Made::No;
++        const PictureMaker::Made made = maker && !g_forceSide ? maker->paint(job, stop, token) : PictureMaker::Made::No;
+         bool complete = made == PictureMaker::Made::Yes;
+         elsewhere = complete;
+         if (!complete && !stopped()) {
+--- a/src/player/enhance/motion.h	2026-12-06 16:20:59.574017614 +0300
++++ b/src/player/enhance/motion.h	2026-12-09 02:31:41.962856579 +0300
+@@ -264,6 +264,10 @@
+         Vector camera;
+         // NG18-FIX5: live pairs (effort.broadcast): the searched vector most blocks agree on, for render's far-vector rule
+         Vector agreedCamera;
++        double gm[6] = {};   // NG26 EXP: affine camera model of the forward field (half pixels per pixel)
++        bool gmOk = false;
++        void fitModel();
++        Vector modelAt(int x, int y, int p256) const;
+         double lightShare = 0;
+         double waited = 0;
+         double meanResidual = 0, uncertainShare = 1, coveredShare = 1;

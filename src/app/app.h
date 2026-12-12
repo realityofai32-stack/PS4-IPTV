@@ -9,9 +9,12 @@
 #include <vector>
 
 #include "cross2d/c2d.h"
+#include "crash_guard.h"
 #include "m3u_service.h"
 #include "source_service.h"
+#include "stremio_account.h"
 #include "stalker_service.h"
+#include "subtitle_check_service.h"
 #include "screen.h"
 #include "vod_library.h"
 #include "xtream_service.h"
@@ -25,16 +28,27 @@
 #include "../platform/input.h"
 #include "../platform/keyboard.h"
 #include "../platform/startup_state.h"
+#include "../player/enhance/presets.h"
+#include "../player/enhance/refresh.h"
+#include "../player/gpu/painter.h"
+#include "../player/gpu/warm_up.h"
 #include "../player/playback.h"
 #include "../storage/library_store.h"
 #include "../storage/profile_store.h"
 #include "../storage/settings_store.h"
+#include "../storage/stream_prefs.h"
 #include "../ui/splash.h"
 
+#ifndef APP_DATA_DIR   // the PC preview build (tests/ui-preview) uses its own folder
 #define APP_DATA_DIR "/data/PS4IPTV/"
+#endif
 
 namespace ui {
     class Label;
+}
+
+namespace torrent {
+    class Engine;
 }
 
 // state of the signed-in profile (source)
@@ -84,6 +98,9 @@ public:
 
     App();
 
+    // the hardware decoder step the previous run ended in ("" = none; hwdec/broker.h CRASH GUARD)
+    const std::string &hwdecCrashStepAtStart() const { return hwdecCrashStep; }
+
     ~App() override;
 
     void run();
@@ -126,6 +143,13 @@ public:
 
     StalkerService &stalker() { return stalkerService; }
 
+    // NG27-FIX1: the Stremio source's account, add-ons and library (app/stremio_account.h)
+    StremioAccount &stremio() { return stremioAccount; }
+
+    // a movie / series was added to / removed from Favorites: with the Stremio source signed in, its account's
+    // library follows (no-op otherwise)
+    void favoriteChanged(iptv::ContentType type, const std::string &id, bool on);
+
     M3uService &m3u() { return m3uService; }
 
     // Movies / Series catalogs (lazy) and their detail caches
@@ -153,7 +177,16 @@ public:
 
     LibraryStore &library() { return libraryStore; }
 
+    // the stream that played last per title / series (Stremio add-ons; app/stream_choice.h)
+    StreamPrefs &streamPrefs() { return streamPrefsStore; }
+
+    // what went wrong with the add-ons' streams lately (this app run only; app/stream_choice.h)
+    streamchoice::Reliability &reliability() { return streamReliability; }
+
     Playback &playback() { return player; }
+
+    // NG25: subtitle checks after a film stopped (app/subtitle_check_service.h)
+    SubtitleCheckService &subtitleChecks() { return subtitleCheck; }
 
     ImageLoader &images() { return imageLoader; }
 
@@ -164,8 +197,36 @@ public:
     // of the profile list
     void syncDownloadProfiles();
 
+    // NG27: the torrent engine (torrent/engine.h; started by its first stream) and Settings' torrent rows applied to it
+    torrent::Engine &torrents() { return *torrentEngine; }
+    void applyTorrentSettings();
+
     // a video player opened / closed: active downloads pause meanwhile (playback stability first)
-    void setPlaybackActive(bool active);
+    void setPlaybackActive(bool active, bool live = false);
+
+    // the video processing of the settings, now and for later videos; its crash marker while a player is open
+    // the result of the console test's decoder pictures (player/hwdec/depth.h)
+    static std::string depthFile();
+
+    void applyEnhancement();
+
+    // NG21: Settings' audio processing and audio delay, now and for later files (Playback::setAudioOptions)
+    void applyAudio();
+
+    void applyGpuDrawing(bool wanted);
+    // gpu: motion smoothing draws on the graphics processor (the setting does not count here); gpuMotion: it searches
+    // the motion there as well (NG9; as in playback, where it does whenever it draws)
+    // NG18-FIX2: capture puts the processing in the chain even when nothing is processed (a capture step's "before")
+    void setDiagnosticPlayback(bool active, int picture = 0, int smooth = 0, bool live = false, bool gpu = false,
+                               bool gpuMotion = true, bool broadcast = false, bool capture = false);
+
+    // of the drawing on the graphics processor that runs, or of the last one
+    gpu::PainterStats gpuDrawing() const;
+
+    // ... and of its motion search
+    gpu::MotionStats gpuMotion() const;
+
+    gpu::RestoreStats gpuRestore() const;   // NG18 Picture Restoration on the graphics processor
 
     // applies Settings > Language and rebuilds the screens, so every label is in the new language
     void applyLanguage(bool rebuildScreens);
@@ -210,11 +271,30 @@ private:
     bool membersStage = (startup::tracker().stage(startup::APP_MEMBERS), true);
     bool running = true;
     bool failed = false;
+    // NG16-FIX1: what the crash guards decided at this start (app/crash_guard.h), told once the first screen is up
+    crashguard::Verdict hwdecVerdict = crashguard::Verdict::Ignored;
+    crashguard::Verdict gpuVerdict = crashguard::Verdict::Ignored;
+    crashguard::Verdict fxVerdict = crashguard::Verdict::Ignored;
+    bool fxAllowed = true;           // video processing may run in this start
+    bool enhanceMarked = false;
+    double enhanceMarkedAt = 0;
+    bool gpuMarked = false;
+    double gpuMarkedAt = 0;
+    bool hwSessionSeen = false;      // a hardware session was running at the last look (guard: a good end clears points)
+    bool hwSessionExtended = false;
+    void guardSucceeded(crashguard::Feature &f, const char *what);   // a good end: points cleared, saved
+    bool gpuMotionWanted = true;     // the drawing on the graphics processor searches motion as well
+    bool livePlayback = false;
+    enhance::RefreshMeter refreshMeter;
+    std::string hwdecCrashStep;    // the native step the previous run ended in ("" = it did not end in such work)
     bool inDrawPass = false;
     bool dirty = true;
     double redrawAt = 0;
     double lastDraw = 0;
+    double nextClockTick = 0;   // the navigation clocks (ui::TopNav::setClocks)
     bool forceContinuousRedraw = false;
+    bool systemUiKnown = false, systemUiOn = false;   // NG17-FIX3: the last look (App::systemUiNow)
+    bool systemUiNow(double t);
 
     std::string romfsPath;
     JobSystem jobSystem;
@@ -225,15 +305,20 @@ private:
     XmltvService xmltvService;
     MediaBrowserService mediaService;
     StremioService stremioService;
+    StremioAccount stremioAccount{jobSystem, APP_DATA_DIR};
     SourceService sourceService;
     M3uService m3uService;
     CancelToken playlistToken;
     VodLibrary vodLibrary;
     LibraryStore libraryStore;
+    StreamPrefs streamPrefsStore{APP_DATA_DIR};
+    streamchoice::Reliability streamReliability;
     Playback player;
+    SubtitleCheckService subtitleCheck{jobSystem, APP_DATA_DIR, [this](const std::string &m) { toast(m); }};
     ImageLoader imageLoader;
     std::unique_ptr<dl::CurlTransport> downloadTransport;
     std::unique_ptr<dl::DownloadManager> downloadManager;
+    std::unique_ptr<torrent::Engine> torrentEngine;
     Session currentSession;
     InputManager input;
     PhysicalKeyboard keyboard;

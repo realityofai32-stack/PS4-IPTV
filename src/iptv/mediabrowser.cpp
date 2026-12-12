@@ -192,6 +192,46 @@ namespace mediabrowser {
         return base + "/Videos/" + url::encode(itemId) + "/stream?static=true&api_key=" + t + "&ApiKey=" + t;
     }
 
+    bool parseExternalSubtitles(const std::string &body, const std::string &base, const std::string &token,
+                                std::vector<ExternalSubtitle> &out) {
+        out.clear();
+        json::Value i;
+        if (!json::parse(body, i) || !i.isObject() || i["Id"].asString().empty()) {
+            return false;
+        }
+        const std::string itemId = i["Id"].asString();
+        const json::Value &sources = i["MediaSources"];
+        if (!sources.isArray() || sources.size() == 0) {
+            return true;   // nothing playable listed: no subtitles either
+        }
+        const json::Value &src = sources.at(0);
+        const std::string sourceId = src["Id"].asString(itemId);
+        const std::string t = url::encode(token);
+        for (const auto &st: src["MediaStreams"].items()) {
+            if (st["Type"].asString() != "Subtitle" || !st["IsExternal"].asBool(false) || !st.has("Index")) {
+                continue;
+            }
+            std::string codec = lower(st["Codec"].asString());
+            std::string format = codec == "subrip" || codec == "srt" ? "srt"
+                                 : codec == "ass" || codec == "ssa" ? "ass"
+                                 : codec == "webvtt" || codec == "vtt" ? "vtt" : "";
+            int64_t index = st["Index"].asInt(-1);
+            if (format.empty() || index < 0 || out.size() >= 32) {
+                continue;   // image subtitles (pgssub, dvdsub ...) or an unknown text format
+            }
+            ExternalSubtitle e;
+            e.format = format;
+            e.language = st["Language"].asString();
+            e.title = st["DisplayTitle"].asString(st["Title"].asString());
+            e.forced = st["IsForced"].asBool(false);
+            e.hearingImpaired = st["IsHearingImpaired"].asBool(false);
+            e.url = base + "/Videos/" + url::encode(itemId) + "/" + url::encode(sourceId) + "/Subtitles/"
+                    + std::to_string(index) + "/Stream." + format + "?api_key=" + t + "&ApiKey=" + t;
+            out.push_back(std::move(e));
+        }
+        return true;
+    }
+
     std::string imageUrl(const std::string &base, const std::string &itemId, const char *kind, const std::string &tag,
                          int maxHeight) {
         return base + "/Items/" + url::encode(itemId) + "/Images/" + kind + "?tag=" + url::encode(tag)

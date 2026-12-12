@@ -381,6 +381,16 @@ namespace brandart {
             logo(out, c);
             dots(out, c, t);
         }
+
+        void startImage(Mesh &out) {
+            Colors c{};
+            c.hi = palette::rgb(150, 154, 162);
+            c.mid = palette::rgb(112, 116, 124);
+            c.deep = palette::rgb(74, 78, 86);
+            c.background = palette::BACKGROUND;
+            addRect(out, 0, 0, W, H, c.background, c.background);
+            logo(out, c);
+        }
     }
 
     namespace icon {
@@ -392,6 +402,22 @@ namespace brandart {
             addGlow(out, s / 2, s * 0.51f, s * 0.36f, s * 0.24f, c.glow, 0.10f);
             const float w = LOGO_H * ASPECT;
             addMonogram(out, std::round(s / 2 - w / 2), std::round(s / 2 - LOGO_H / 2 + 4), LOGO_H, c, 1.0f);
+        }
+
+        Colors premiumColors() {
+            // champagne gold: accent, text, (unused), (unused), (unused), glow - only for the package icon
+            const palette::Accent gold = {"premium", "", palette::rgb(214, 184, 128), palette::rgb(232, 206, 150),
+                                          palette::rgb(48, 44, 38), palette::rgb(44, 40, 36), palette::rgb(20, 20, 22),
+                                          palette::rgb(255, 236, 190)};
+            return colorsOf(gold);
+        }
+
+        void premiumFrame(Mesh &out) {
+            const Colors c = premiumColors();
+            frame(out, c);
+            const float s = (float) SIZE;
+            const float y = std::round(s / 2 + LOGO_H / 2 + 4 + 34);   // under the monogram
+            addRect(out, std::round(s / 2 - 46), y, 92, 4, c.hi, c.mid);
         }
     }
 }

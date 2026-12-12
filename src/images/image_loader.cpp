@@ -141,6 +141,25 @@ void ImageLoader::want(const std::vector<ImageRequest> &requests) {
         }
     }
     scheduler.want(list, now);
+    // NG28: loads of images scrolled away give their place to wanted ones (not at once: a load about to end is kept)
+    if (scheduler.queued() > 0 && scheduler.inFlight() > 0) {
+        for (const std::string &k: scheduler.unwanted(list)) {
+            auto f = flights.find(k);
+            if (f != flights.end() && now - f->second.started >= CANCEL_AFTER) {
+                f->second.token.cancel();
+                scheduler.cancel(k);
+                flights.erase(f);
+            }
+        }
+    }
+}
+
+int ImageLoader::retryFailed() {
+    const int n = scheduler.retryFailed();
+    if (n > 0) {
+        LOG_I("images", "%d failed image(s) will be tried again", n);
+    }
+    return n;
 }
 
 void ImageLoader::want(const std::vector<std::string> &logoUrls) {
@@ -198,7 +217,7 @@ void ImageLoader::start(const std::string &k) {
     std::weak_ptr<bool> weak = alive;
     std::vector<images::Box> variantBoxes = boxes(pending->kind);
     int maxSource = maxSourceDimension(pending->kind);
-    jobs.submit(JobPriority::Low, "image", [pending, cache, variantBoxes, maxSource](const CancelToken &token) {
+    flights[k] = {jobs.submit(JobPriority::Low, "image", [pending, cache, variantBoxes, maxSource](const CancelToken &token) {
         images::Fetcher fetch = [&token](const std::string &u) {
             http::Request req;
             req.url = u;
@@ -226,25 +245,28 @@ void ImageLoader::start(const std::string &k) {
             return f;
         };
         pending->outcome = images::loadImage(pending->url, *cache, fetch, clockx::unixNow(), variantBoxes, maxSource);
-        if (pending->kind == ImageKind::HeroPoster && !pending->outcome.variants.empty()) {
-            // the poster's mean colour (64 x 64 samples at most): the Home showcase's tint
-            pending->average = images::averageColor(pending->outcome.variants[0]);
+        if ((pending->kind == ImageKind::HeroPoster || pending->kind == ImageKind::PosterLarge) && !pending->outcome.variants.empty()) {
+            // the colours along the poster's edges (a few thousand samples at most): its light (ui::AmbientLight)
+            pending->edges = images::edgeColors(pending->outcome.variants[0]);
         }
     }, [this, weak, pending]() {
         if (weak.lock()) {
             decoded.push_back(pending);
         }
-    });
+    }), now};
 }
 
 void ImageLoader::finish(const std::shared_ptr<Pending> &p) {
+    flights.erase(p->key);
     const images::LoadOutcome &o = p->outcome;
     std::string hash = images::cacheKey(p->url);   // logged instead of the URL
     if (o.result != images::Scheduler::Result::Ok || o.variants.empty()) {
         scheduler.finished(p->key, o.result == images::Scheduler::Result::Ok ? images::Scheduler::Result::Permanent
                                                                              : o.result, now);
         LOG_I("images", "image %s unavailable (%s): %s", hash.c_str(),
-              o.result == images::Scheduler::Result::RetryLater ? "retry later" : "placeholder", o.detail.c_str());
+              o.result == images::Scheduler::Result::RetryLater
+              ? ("retry " + std::to_string(scheduler.failures(p->key)) + " later").c_str() : "placeholder",
+              o.detail.c_str());
         if (p->kind == ImageKind::Backdrop) {
             gen++;   // screens waiting for this backdrop rebind and show their poster fallback
         }
@@ -252,7 +274,7 @@ void ImageLoader::finish(const std::shared_ptr<Pending> &p) {
     }
     auto set = std::make_shared<ImageSet>();
     set->source = {o.sourceW, o.sourceH};
-    set->average = p->average;
+    set->edges = p->edges;
     int64_t bytes = 0;
     const bool exact = exactPage(p->kind);
     for (const auto &v: o.variants) {

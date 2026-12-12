@@ -43,7 +43,7 @@ namespace {
         LiveScreen(App &a, bool startOnFavorites) : Screen(a), categoriesAdapter(this), channelsAdapter(this) {
             ui::background(this);
             playlist = app.session().profile.isPlaylist();
-            ui::Label *title = screens::header(this, tr("home.live_tv"));
+            ui::Label *title = screens::header(this, tr("home.live_tv"), "", screens::Section::Live);
             context = new screens::HeaderContext(this, title);
             notice = screens::headerStatus(this);
             generation = app.session().liveGeneration;
@@ -339,7 +339,7 @@ namespace {
             detailNumber = ui::label(pane, "", theme::LABEL, pad, 0, ui::Weight::Regular, theme::textMuted());
             detailFav = ui::label(pane, "", theme::LABEL, pad, 0, ui::Weight::SemiBold, theme::warning());
             const float wh = L::WATCH_H;
-            watch = ui::box(pane, FloatRect(pad, L::PANEL_H - pad - wh, iw, wh), theme::surfaceElevated(), wh / 2);
+            watch = ui::box(pane, FloatRect(pad, L::PANEL_H - pad - wh, iw, wh), theme::none(), 0);   // a hint, not a button
             auto *wl = ui::label(watch, tr("live.watch"), theme::BODY, 0, ui::Label::centerOffset(theme::BODY, wh),
                                  ui::Weight::SemiBold);
             watchLabel = wl;

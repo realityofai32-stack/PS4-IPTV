@@ -9,6 +9,7 @@
 #include "../downloads/download_model.h"
 #include "../core/format.h"
 #include "../core/url.h"
+#include "../iptv/archive_org.h"
 #include "../iptv/m3u.h"
 #include "../platform/clock.h"
 #include "../platform/log.h"
@@ -467,9 +468,12 @@ namespace {
                     Profile p;
                     p.type = SourceType::M3u;
                     a.push(screens::makePlaylistEdit(a, p));
+                } else if (choice == 4) {
+                    // NG27-FIX1: Stremio is one source (an account and its add-ons): signing in, or its add-ons
+                    screens::openStremio(a);
                 } else {
                     Profile p;
-                    p.type = choice == 2 ? SourceType::Stalker : choice == 3 ? SourceType::Jellyfin : SourceType::Stremio;
+                    p.type = choice == 2 ? SourceType::Stalker : SourceType::Jellyfin;
                     a.push(screens::makeProfileEdit(a, p));
                 }
             } else if (e.button == PadButton::Circle && !e.repeat) {

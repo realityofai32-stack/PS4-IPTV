@@ -5,7 +5,7 @@
 set -euo pipefail
 export LC_ALL=C
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-out="$repo/build/host-tests-linux"
+out="${V7_TEST_OUT:-$repo/build/host-tests-linux}"
 inc="$out/curl-include"
 mkdir -p "$out" "$inc"
 ln -sfn "$repo/toolchain/pacbrew/opt/pacbrew/ps4/openorbis/usr/include/curl" "$inc/curl"
@@ -21,8 +21,9 @@ h="$repo/tests/host"
 g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -pthread \
     ${SANITIZE:-} -I "$s" -I "$inc" -I "$zinc" -o "$out/stalker_it" "$h/test_main.cpp" "$h/stalker_it.cpp" \
     "$s/app/stalker_service.cpp" "$s/app/xtream_service.cpp" "$s/app/vod_library.cpp" "$s/app/auto_next.cpp" \
-    "$s/app/series_plan.cpp" "$s/app/xmltv_service.cpp" "$s/app/mediabrowser_service.cpp" "$s/app/stremio_service.cpp" \
-    "$s/iptv/xmltv.cpp" "$s/iptv/epg.cpp" "$s/iptv/m3u.cpp" "$s/iptv/mediabrowser.cpp" "$s/iptv/stremio.cpp" \
+    "$s/app/series_plan.cpp" "$s/app/xmltv_service.cpp" "$s/app/mediabrowser_service.cpp" "$s/app/stremio_service.cpp" "$s/app/stream_choice.cpp" "$s/iptv/archive_org.cpp" \
+    "$s/iptv/xmltv.cpp" "$s/iptv/epg.cpp" "$s/iptv/m3u.cpp" "$s/iptv/mediabrowser.cpp" "$s/iptv/stremio.cpp" "$s/iptv/stream_facts.cpp" \
+    "$s/iptv/stream_quality.cpp" "$s/player/tracks.cpp" \
     "$s/network/gunzip.cpp" "$s/iptv/stalker.cpp" "$s/iptv/xtream.cpp" "$s/iptv/catalog.cpp" \
     "$s/iptv/search_index.cpp" "$s/network/http.cpp" "$s/network/http_policy.cpp" "$s/network/jobs.cpp" "$s/storage/catalog_cache.cpp" \
     "$s/storage/library_store.cpp" "$s/platform/fs.cpp" "$s/platform/log.cpp" "$s/platform/redact.cpp" \

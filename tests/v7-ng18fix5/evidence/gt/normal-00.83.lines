@@ -1,0 +1,12 @@
+neon                 gt   pics   50 psnr  31.34 low  23.13 ghost  1.49 broken  0.82 seam  0.16 flick 12.17 sharp 0.822 subs   1 hash bc0f153f552ad2b7 ms analyse 25.17 vectors 4.615 blocks 1.850 pictur
+neonb                gt   pics   50 psnr  31.93 low  28.19 ghost  1.49 broken  0.50 seam  0.15 flick 11.44 sharp 0.835 subs   0 hash a53d82301248d920 ms analyse 25.42 vectors 4.679 blocks 1.880 pictur
+pitch                gt   pics   50 psnr  24.90 low  17.14 ghost  1.30 broken  1.94 seam  1.21 flick  1.01 sharp 0.997 subs   0 hash 8358585d46fbc330 ms analyse 8.28 vectors 0.633 blocks 1.259 picture
+rain                 gt   pics   50 psnr  22.14 low  21.18 ghost  8.16 broken  9.33 seam  1.60 flick 21.90 sharp 0.814 subs   0 hash 61425a0cbdc3aa07 ms analyse 9.40 vectors 0.857 blocks 1.469 picture
+motion               gt   pics   45 psnr  32.61 low  23.99 ghost  0.61 broken  0.36 seam  0.07 flick  0.86 sharp 0.947 subs   0 hash 7c92c08eaf154b57 ms analyse 9.90 vectors 1.226 blocks 1.912 picture
+bar                  gt   pics   11 psnr  41.31 low  41.11 ghost  0.00 broken  0.00 seam  0.00 flick  0.00 sharp 0.702 subs   0 hash befb433579a62ec1 ms analyse 8.54 vectors 1.699 blocks 2.890 picture
+barnight             gt   pics   11 psnr  48.08 low  47.93 ghost  0.00 broken  0.00 seam  0.00 flick  0.00 sharp 0.839 subs   0 hash 8b0b470f8a51f4f9 ms analyse 3.97 vectors 0.350 blocks 1.250 picture
+boxing               gt   pics   11 psnr  34.21 low  31.43 ghost  0.39 broken  0.38 seam  0.06 flick  1.32 sharp 0.883 subs   0 hash ef51bc1352e47e37 ms analyse 12.94 vectors 1.889 blocks 2.721 pictur
+boxnight             gt   pics   11 psnr  41.90 low  39.19 ghost  0.10 broken  0.07 seam  0.00 flick  0.37 sharp 0.900 subs   0 hash ecacef56f7aab1b5 ms analyse 8.77 vectors 1.312 blocks 1.907 picture
+dinner               gt   pics   11 psnr  35.71 low  34.34 ghost  0.37 broken  0.24 seam  0.03 flick  0.90 sharp 0.835 subs   0 hash 8415f97983626d4f ms analyse 16.08 vectors 2.823 blocks 2.837 pictur
+gym                  gt   pics   11 psnr  39.27 low  35.46 ghost  0.20 broken  0.02 seam  0.01 flick  0.35 sharp 0.745 subs   0 hash 3702fc624dcc6b55 ms analyse 9.76 vectors 1.910 blocks 2.757 picture
+narrator             gt   pics   11 psnr  41.91 low  41.06 ghost  0.06 broken  0.04 seam  0.00 flick  0.25 sharp 0.921 subs   0 hash 3fe219dc048000ec ms analyse 9.28 vectors 1.373 blocks 2.298 picture

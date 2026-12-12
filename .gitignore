@@ -46,6 +46,9 @@ downloads.json
 # Unedited console screenshots: may show server addresses or account details. Only the sanitized copies in
 # docs/screenshots/ are published.
 /docs/screenshots/raw/
+# 1.0.0: the owner's unedited console screenshots (their own sources and catalogue); the published copies are made
+# by scripts/marketing/redact_console_screenshots.py
+/release-screenshots/
 
 # Local logs and download test artifacts
 *.log
@@ -68,3 +71,44 @@ Thumbs.db
 # guard/verification scratch folders (may briefly contain extracted PKG data)
 /build/guard-test-*/
 /build/verify-extract-*/
+
+# never public: console reports, personal console captures, design mock-ups of unknown origin, local leftovers
+/validation-input/
+/docs/v7-ui-hardware/
+/docs/screenshots/V7 Player_*.jpg
+/docs/screenshots/selecting_profile_source.jpg
+/design-references/
+/img-pipeline/
+/subfont_mpv/
+/subfont_pkg/
+/HANDOFF.md
+
+# the owner's console diagnostics and recordings handed over for analysis: private, never committed
+diagnostics-input/
+
+# 1.0.0: development records stay on the developer's PC and are never published: phase notes, checkpoints,
+# investigations, console procedures, results and evidence captures. Published documents: the source offer, the
+# release notes, the screenshots, and the build, editions and audit documents that README and NOTICE link to.
+/docs/*
+!/docs/SOURCE.txt
+!/docs/releases/
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/1.0.0/
+!/docs/ng25/
+/docs/ng25/*
+!/docs/ng25/BUILDING.md
+!/docs/ng25/EDITIONS.md
+!/docs/ng27/
+/docs/ng27/*
+!/docs/ng27/STREMIO-AUDIT.md
+!/docs/ng27fix1/
+/docs/ng27fix1/*
+!/docs/ng27fix1/STREMIO.md
+!/docs/ng27fix1/TORRENT-AUDIT.md
+!/docs/release-1.0.0/
+/docs/release-1.0.0/*
+!/docs/release-1.0.0/DEPENDENCY-SECURITY.md
+/tests/v7-*/*.md
+!/tests/v7-*/README.md
+/tests/*/evidence/*.png

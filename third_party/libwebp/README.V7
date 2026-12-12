@@ -1,0 +1,15 @@
+libwebp 1.6.0: the still-image decoder only (BSD-3-Clause, see COPYING, and the patent grant in PATENTS)
+
+Source: https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+        sha256 e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+The same src/, COPYING and PATENTS are in the GitHub tag v1.6.0 (github.com/webmproject/libwebp).
+
+Taken unchanged: the files of upstream's own "webpdecoder" library (CMakeLists.txt: src/dec, the COMMON and SSE2
+decode sources of src/dsp, the COMMON sources of src/utils) and the headers they include. src/webp/encode.h is
+there because utils.c and palette.c include it; nothing of the encoder is built.
+Left out: the encoder, mux, demux (animation), sharpyuv, the tools, and the SSE4.1 / AVX2 / NEON / MIPS sources (the
+console's compiler targets plain x86-64: SSE2).
+
+V7 uses it in src/images/image_decode.cpp: the size from the header (WebPGetFeatures) is checked against the
+artwork limit before any pixel is decoded; animated images are refused as such.
+1.6.0 includes the fix for CVE-2023-4863 (1.3.2).

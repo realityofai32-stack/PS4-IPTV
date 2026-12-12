@@ -1,0 +1,21 @@
+# the fourth movie: its HLS playlist hangs; another source is picked meanwhile and must keep playing
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 4
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 0.3
+press options 1
+press down 6
+press x 1
+wait 0.3
+press down 1
+press x 1
+wait 9
+shot stale
+quit

@@ -2,7 +2,7 @@
 
 #include "text_bidi.h"
 
-#if defined(__PS4__)
+#if defined(__PS4__) || defined(V7_UI_PREVIEW)
 
 #include <fribidi/fribidi.h>
 

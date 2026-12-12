@@ -6,7 +6,7 @@ export LC_ALL=C
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$REPO/tests/https/build-host-tls-stack.sh"
 T="$REPO/build/host-tls"
-OUT="$REPO/build/media-it"
+OUT="${V7_TEST_OUT:-$REPO/build/media-it}"
 mkdir -p "$OUT"
 FF="$T/ffmpeg"
 g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -pthread ${SANITIZE:-} -DPS4IPTV_FFMPEG_FORMATS \
@@ -16,7 +16,7 @@ g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -pthread ${SAN
     "$FF/lib/libavformat.a" "$FF/lib/libavcodec.a" "$FF/lib/libswresample.a" "$FF/lib/libavutil.a" \
     "$T/mbedtls/lib/libmbedtls.a" "$T/mbedtls/lib/libmbedx509.a" "$T/mbedtls/lib/libmbedcrypto.a" -lm -ldl
 g++ -std=c++17 -O1 -Wall -Wextra -Werror -Wno-unused-parameter -I "$REPO/src" -o "$OUT/mpv_options" \
-    "$REPO/tests/media/mpv_options.cpp" "$REPO/src/player/display.cpp" "$REPO/src/player/tracks.cpp" \
+    "$REPO/tests/media/mpv_options.cpp" "$REPO/src/player/display.cpp" "$REPO/src/player/subtitle_style.cpp" \
     "$REPO/src/i18n/i18n.cpp" "$REPO/src/i18n/strings_en.cpp" "$REPO/src/i18n/strings_tr.cpp" "$REPO/src/core/utf8.cpp" \
     "$REPO/src/platform/log.cpp" "$REPO/src/platform/redact.cpp" "$REPO/src/platform/fs.cpp" "$REPO/src/platform/clock.cpp" \
     "$REPO/src/core/format.cpp"

@@ -1,0 +1,14 @@
+V7 Player NG4 console validation
+
+Copy the complete validation-media-ng4 folder to the root of the USB drive.
+Keep the HLS playlists, init segments and media segments in ng3f-hls.
+On a PC, run sha256sum -c SHA256SUMS.txt from inside the media folder.
+
+Open Settings > Advanced > Console test. Verify the checkpoint in Settings.
+An incomplete USB bundle is listed before the run. Cross runs pending stages.
+Options runs the playback focus set. Triangle requeues exceptions and keeps
+completed passes. Circle stops the run and preserves the current progress.
+An interrupted stage is recorded next time. Raw audio trials use the GPU Lab.
+
+Use Settings > Diagnostics > Copy log to USB after any test or closure.
+The V7-NG4-*-results.txt report is also copied to USB during the suite.

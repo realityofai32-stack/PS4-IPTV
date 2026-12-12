@@ -673,3 +673,47 @@ TEST(localmedia_never_touches_the_iptv_library) {
     CHECK(history.find("local:") == std::string::npos && history.find("b.mkv") == std::string::npos);
 }
 #endif
+
+TEST(localmedia_stream_links) {
+    std::string url, err;
+    CHECK(localmedia::isStreamLink("Film.strm") && localmedia::isStreamLink("FILM.STRM") && !localmedia::isStreamLink(".strm"));
+    CHECK(!localmedia::isStreamLink("Film.strm.txt") && !localmedia::isStreamLink("Film.mkv"));
+    CHECK(localmedia::parseStreamLink("https://cdn.example.com/film.mkv\n", url, err));
+    CHECK_EQ(url, std::string("https://cdn.example.com/film.mkv"));
+    // byte-order mark, Windows line ends, comments and blank lines before the address, spaces around it
+    CHECK(localmedia::parseStreamLink("\xEF\xBB\xBF# my film\r\n\r\n   http://192.168.1.5:8096/a.mp4?x=1  \r\nignored", url, err));
+    CHECK_EQ(url, std::string("http://192.168.1.5:8096/a.mp4?x=1"));
+    // Kodi add-on addresses, other schemes, an address with spaces, nothing: refused with a reason
+    CHECK(!localmedia::parseStreamLink("plugin://plugin.video.example/?id=1", url, err) && err == "not an http(s) address");
+    CHECK(!localmedia::parseStreamLink("rtsp://cam.example.com/live", url, err) && url.empty());
+    CHECK(!localmedia::parseStreamLink("https://a.example.com/my film.mkv", url, err));
+    CHECK(!localmedia::parseStreamLink("# only a comment\n\n", url, err) && err == "empty");
+    // old Mac line ends (a lone \r) separate lines; a control character inside an address refuses it (found by
+    // fuzzing: "https://[S1\r1" used to pass with the \r inside)
+    CHECK(localmedia::parseStreamLink("# film\rhttps://cdn.example.com/a.mkv\rignored", url, err));
+    CHECK_EQ(url, std::string("https://cdn.example.com/a.mkv"));
+    CHECK(localmedia::parseStreamLink("https://[S1\r1", url, err) && url == "https://[S1");
+    CHECK(!localmedia::parseStreamLink("https://cdn.example.com/a\x01b.mkv", url, err));
+    CHECK(!localmedia::parseStreamLink("https://cdn.example.com/a\x7f.mkv", url, err));
+    CHECK(!localmedia::parseStreamLink("", url, err) && err == "empty");
+
+    // listed with the media files; read from disk with a size cap
+    std::string base = tempDir("localmedia-strm");
+    fs::ensureDir(base);
+    fs::writeFileAtomic(fs::join(base, "Film.strm"), "https://cdn.example.com/film.mkv\n");
+    fs::writeFileAtomic(fs::join(base, "Big.strm"), std::string(localmedia::MAX_STREAM_LINK_BYTES + 1, '#'));
+    fs::writeFileAtomic(fs::join(base, "notes.txt"), "x");
+    std::vector<Entry> raw = {{"Film.strm", "", false, 34}, {"notes.txt", "", false, 1}, {"a.mkv", "", false, 1}};
+    std::vector<Entry> shown = localmedia::prepare(raw, sampleFormats());
+    CHECK(shown.size() == 2 && shown[0].name == "a.mkv" && shown[1].name == "Film.strm");
+    CHECK(localmedia::readStreamLink(fs::join(base, "Film.strm"), url, err) && url == "https://cdn.example.com/film.mkv");
+    CHECK(!localmedia::readStreamLink(fs::join(base, "Big.strm"), url, err) && err == "too large");
+    CHECK(!localmedia::readStreamLink(fs::join(base, "missing.strm"), url, err) && err == "unreadable");
+    Root root = {base + "/", false, 0};
+    localmedia::Listing l = localmedia::list(root, base, sampleFormats());
+    int links = 0;
+    for (const auto &e: l.entries) {
+        links += localmedia::isStreamLink(e.name);
+    }
+    CHECK(l.ok && links == 2);   // both .strm files listed (a broken one says so when played)
+}

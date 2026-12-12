@@ -1,0 +1,17 @@
+# an add-on film whose best source dies for good while it plays: V7 must retry, give up, and go on with the second
+# one at the same position (check_switch.sh reads the logs)
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 10
+shot playing
+wait 85
+shot switched
+quit

@@ -1,0 +1,407 @@
+diff -ruN libtorrent-rasterbar-2.0.16/include/libtorrent/aux_/posix_storage.hpp libtorrent-rasterbar-2.0.16/include/libtorrent/aux_/posix_storage.hpp
+--- libtorrent-rasterbar-2.0.16/include/libtorrent/aux_/posix_storage.hpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/include/libtorrent/aux_/posix_storage.hpp	2026-12-09 21:31:16.923478620 +0300
+@@ -88,8 +88,11 @@
+ 
+ 	private:
+ 
+-		file_pointer open_file(file_index_t idx, open_mode_t mode, std::int64_t offset
++		// V7 NG27: a borrowed handle from m_handles (kept open, unbuffered); nullptr + ec on failure
++		FILE* open_file(file_index_t idx, open_mode_t mode, std::int64_t offset
+ 			, storage_error& ec);
++		FILE* open_new_file(file_index_t idx, open_mode_t mode, storage_error& ec);
++		void close_handles();
+ 
+ 		void need_partfile();
+ 		bool use_partfile(file_index_t index) const;
+@@ -115,6 +118,17 @@
+ 
+ 		std::string m_part_file_name;
+ 		std::unique_ptr<posix_part_file> m_part_file;
++
++		// V7 NG27: files kept open (most recently used first). Opening a file for every 16 kiB block costs an open, a
++		// seek and a close each time - on the console's hard disk a cost per block, on libtorrent's network thread.
++		struct open_handle
++		{
++			file_index_t index;
++			bool write;
++			FILE* file;
++		};
++		static constexpr std::size_t max_open_handles = 8;
++		std::vector<open_handle> m_handles;
+ 	};
+ }
+ }
+diff -ruN libtorrent-rasterbar-2.0.16/include/libtorrent/config.hpp libtorrent-rasterbar-2.0.16/include/libtorrent/config.hpp
+--- libtorrent-rasterbar-2.0.16/include/libtorrent/config.hpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/include/libtorrent/config.hpp	2026-12-09 21:41:48.849372351 +0300
+@@ -115,6 +115,36 @@
+ #define TORRENT_NO_FPU 1
+ #define TORRENT_USE_I2P 0
+ 
++// ==== PS4 (OpenOrbis: FreeBSD 9-based kernel, musl-based headers) ===
++// V7 Player NG27. No interface / route enumeration (the headers carry Linux ioctl numbers, the sandbox has no
++// sysctl), no mmap disk I/O, no getrandom (musl's is a Linux system call): /dev/urandom, which mbedTLS already
++// reads on the console. The network constants are corrected by ps4_net_compat.h (forced include).
++// TORRENT_V7_ORBIS_LIKE: the same configuration on a PC (Linux), for V7's host tests of the console's code paths.
++#elif defined __ORBIS__ || defined TORRENT_V7_ORBIS_LIKE
++#define TORRENT_ORBIS
++#define TORRENT_HAVE_MMAP 0
++#define TORRENT_USE_MADVISE 0
++#define TORRENT_HAS_FALLOCATE 0
++#define TORRENT_HAS_SYMLINK 0
++#define TORRENT_USE_IFADDRS 0
++#define TORRENT_USE_IFCONF 0
++#define TORRENT_USE_SYSCTL 0
++#define TORRENT_USE_NETLINK 0
++#define TORRENT_USE_GETRANDOM 0
++#define TORRENT_USE_DEV_RANDOM 1
++#define TORRENT_USE_EXECINFO 0
++#define TORRENT_USE_RLIMIT 0
++#define TORRENT_HAS_PTHREAD_SET_NAME 0
++#ifndef TORRENT_USE_IOSTREAM
++#define TORRENT_USE_IOSTREAM 0   // the PC test build turns it on (the upstream tests print hashes)
++#endif
++#ifndef TORRENT_CLOCK_GETTIME_ID
++#define TORRENT_CLOCK_GETTIME_ID 4
++#endif
++#if !defined __ORBIS__
++#define TORRENT_HAS_SALEN 0   // a Linux PC (the PS4's sockaddr has sa_len, as on FreeBSD)
++#endif
++
+ // ==== Darwin/BSD ===
+ #elif (defined __APPLE__ && defined __MACH__) || defined __FreeBSD__ || defined __NetBSD__ \
+ 	|| defined __OpenBSD__ || defined __bsdi__ || defined __DragonFly__ \
+diff -ruN libtorrent-rasterbar-2.0.16/include/libtorrent/deadline_timer.hpp libtorrent-rasterbar-2.0.16/include/libtorrent/deadline_timer.hpp
+--- libtorrent-rasterbar-2.0.16/include/libtorrent/deadline_timer.hpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/include/libtorrent/deadline_timer.hpp	2026-12-09 21:20:29.407323401 +0300
+@@ -40,14 +40,18 @@
+ #include "simulator/simulator.hpp"
+ #else
+ #include "libtorrent/aux_/disable_warnings_push.hpp"
++#include <boost/asio/basic_waitable_timer.hpp>
+ #include <boost/asio/high_resolution_timer.hpp>
+ #include "libtorrent/aux_/disable_warnings_pop.hpp"
++#include "libtorrent/time.hpp"
+ #endif // SIMULATOR
+ 
+ namespace libtorrent {
+ 
+ #if defined TORRENT_BUILD_SIMULATOR
+ 	using deadline_timer = sim::asio::high_resolution_timer;
++#elif defined TORRENT_CLOCK_GETTIME_ID
++	using deadline_timer = boost::asio::basic_waitable_timer<clock_type>;   // V7 NG27: see time.hpp
+ #else
+ 	using deadline_timer = boost::asio::high_resolution_timer;
+ #endif
+diff -ruN libtorrent-rasterbar-2.0.16/include/libtorrent/time.hpp libtorrent-rasterbar-2.0.16/include/libtorrent/time.hpp
+--- libtorrent-rasterbar-2.0.16/include/libtorrent/time.hpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/include/libtorrent/time.hpp	2026-12-09 21:20:29.406920533 +0300
+@@ -48,6 +48,20 @@
+ 
+ #if defined TORRENT_BUILD_SIMULATOR
+ 	using clock_type = sim::chrono::high_resolution_clock;
++#elif defined TORRENT_CLOCK_GETTIME_ID
++	// V7 Player NG27: a monotonic clock read with clock_gettime(TORRENT_CLOCK_GETTIME_ID). On the PS4 the C++
++	// library's steady_clock asks for clock id 1, which the console's FreeBSD kernel answers with the process' CPU
++	// time (CLOCK_VIRTUAL); FreeBSD's monotonic clock is id 4.
++	struct TORRENT_EXPORT monotonic_clock
++	{
++		using duration = std::chrono::nanoseconds;
++		using rep = duration::rep;
++		using period = duration::period;
++		using time_point = std::chrono::time_point<monotonic_clock>;
++		static constexpr bool is_steady = true;
++		static time_point now() noexcept;
++	};
++	using clock_type = monotonic_clock;
+ #else
+ 	using clock_type = std::chrono::high_resolution_clock;
+ #endif
+diff -ruN libtorrent-rasterbar-2.0.16/src/enum_net.cpp libtorrent-rasterbar-2.0.16/src/enum_net.cpp
+--- libtorrent-rasterbar-2.0.16/src/enum_net.cpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/src/enum_net.cpp	2026-12-09 21:20:39.050363994 +0300
+@@ -971,6 +971,10 @@
+ 				, iface.interface_address.is_v4() ? AF_INET : AF_INET6);
+ 			ret.push_back(iface);
+ 		}
++#elif defined TORRENT_ORBIS
++		// V7 NG27: the PS4 sandbox has no usable interface enumeration (the headers carry Linux ioctl numbers);
++		// listen sockets stay on the unspecified address (session_impl::reopen_listen_sockets)
++		ec = boost::asio::error::operation_not_supported;
+ #else
+ 
+ #error "Don't know how to enumerate network interfaces on this platform"
+@@ -1495,7 +1499,7 @@
+ 				i = reinterpret_cast<ifreq const*>(reinterpret_cast<char const*>(i) + skip);
+ 			}
+ 		}
+-#elif defined TORRENT_ANDROID && __ANDROID_API__ >= 24
++#elif (defined TORRENT_ANDROID && __ANDROID_API__ >= 24) || defined TORRENT_ORBIS
+ 		ec = boost::asio::error::operation_not_supported;
+ #else
+ #error "don't know how to enumerate network routes on this platform"
+diff -ruN libtorrent-rasterbar-2.0.16/src/posix_storage.cpp libtorrent-rasterbar-2.0.16/src/posix_storage.cpp
+--- libtorrent-rasterbar-2.0.16/src/posix_storage.cpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/src/posix_storage.cpp	2026-12-09 21:31:16.923717911 +0300
+@@ -71,6 +71,7 @@
+ 
+ 	posix_storage::~posix_storage()
+ 	{
++		close_handles();
+ 		error_code ec;
+ 		if (m_part_file) m_part_file->flush_metadata(ec);
+ 	}
+@@ -108,13 +109,13 @@
+ 					m_part_file->export_file([this, i, &ec](std::int64_t file_offset, span<char> buf)
+ 					{
+ 						// move stuff out of the part file
+-						file_pointer const f = open_file(i, open_mode::write, file_offset, ec);
++						FILE* const f = open_file(i, open_mode::write, file_offset, ec);
+ 						if (ec) return;
+ 						int const r = static_cast<int>(std::fwrite(buf.data(), 1
+-							, static_cast<std::size_t>(buf.size()), f.file()));
++							, static_cast<std::size_t>(buf.size()), f));
+ 						if (r != buf.size())
+ 						{
+-							if (std::ferror(f.file())) ec.ec.assign(errno, generic_category());
++							if (std::ferror(f)) ec.ec.assign(errno, generic_category());
+ 							else ec.ec.assign(errors::file_too_short, libtorrent_category());
+ 							return;
+ 						}
+@@ -197,7 +198,7 @@
+ 				return ret;
+ 			}
+ 
+-			file_pointer const f = open_file(file_index, open_mode::read_only
++			FILE* const f = open_file(file_index, open_mode::read_only
+ 				, file_offset, ec);
+ 			if (ec.ec) return -1;
+ 
+@@ -207,10 +208,10 @@
+ 
+ 			int ret = 0;
+ 			int const r = static_cast<int>(std::fread(buf.data(), 1
+-				, static_cast<std::size_t>(buf.size()), f.file()));
++				, static_cast<std::size_t>(buf.size()), f));
+ 			if (r == 0)
+ 			{
+-				if (std::ferror(f.file())) ec.ec.assign(errno, generic_category());
++				if (std::ferror(f)) ec.ec.assign(errno, generic_category());
+ 				else ec.ec.assign(errors::file_too_short, libtorrent_category());
+ 			}
+ 			ret += r;
+@@ -260,7 +261,7 @@
+ 				return ret;
+ 			}
+ 
+-			file_pointer const f = open_file(file_index, open_mode::write
++			FILE* const f = open_file(file_index, open_mode::write
+ 				, file_offset, ec);
+ 			if (ec.ec) return -1;
+ 
+@@ -270,10 +271,10 @@
+ 
+ 			int ret = 0;
+ 			auto const r = static_cast<int>(std::fwrite(buf.data(), 1
+-				, static_cast<std::size_t>(buf.size()), f.file()));
++				, static_cast<std::size_t>(buf.size()), f));
+ 			if (r != buf.size())
+ 			{
+-				if (std::ferror(f.file())) ec.ec.assign(errno, generic_category());
++				if (std::ferror(f)) ec.ec.assign(errno, generic_category());
+ 				else ec.ec.assign(errors::file_too_short, libtorrent_category());
+ 			}
+ 			ret += r;
+@@ -301,6 +302,7 @@
+ 
+ 	void posix_storage::release_files()
+ 	{
++		close_handles();
+ 		m_stat_cache.clear();
+ 		if (m_part_file)
+ 		{
+@@ -315,12 +317,14 @@
+ 		// release the underlying part file. Otherwise we may not be able to
+ 		// delete it
+ 		if (m_part_file) m_part_file.reset();
++		close_handles();
+ 		aux::delete_files(files(), m_save_path, m_part_file_name, options, error);
+ 	}
+ 
+ 	std::pair<status_t, std::string> posix_storage::move_storage(std::string const& sp
+ 		, move_flags_t const flags, storage_error& ec)
+ 	{
++		close_handles();
+ 		lt::status_t ret;
+ 		auto move_partfile = [&](std::string const& new_save_path, error_code& e)
+ 		{
+@@ -339,6 +343,7 @@
+ 	void posix_storage::rename_file(file_index_t const index, std::string const& new_filename, storage_error& ec)
+ 	{
+ 		if (index < file_index_t(0) || index >= files().end_file()) return;
++		close_handles();
+ 		std::string const old_name = files().file_path(index, m_save_path);
+ 
+ 		if (exists(old_name, ec.ec))
+@@ -437,9 +442,62 @@
+ 		return ret;
+ 	}
+ 
+-	file_pointer posix_storage::open_file(file_index_t idx, open_mode_t const mode
++	void posix_storage::close_handles()
++	{
++		for (auto& h : m_handles) ::fclose(h.file);
++		m_handles.clear();
++	}
++
++	FILE* posix_storage::open_file(file_index_t idx, open_mode_t const mode
+ 		, std::int64_t const offset, storage_error& ec)
+ 	{
++		bool const write = bool(mode & open_mode::write);
++		FILE* f = nullptr;
++		for (std::size_t i = 0; i < m_handles.size(); ++i)
++		{
++			if (m_handles[i].index != idx) continue;
++			if (write && !m_handles[i].write)
++			{
++				// opened for reading: open it again for writing
++				::fclose(m_handles[i].file);
++				m_handles.erase(m_handles.begin() + std::ptrdiff_t(i));
++				break;
++			}
++			open_handle const h = m_handles[i];
++			m_handles.erase(m_handles.begin() + std::ptrdiff_t(i));
++			m_handles.insert(m_handles.begin(), h);
++			f = h.file;
++			break;
++		}
++		if (f == nullptr)
++		{
++			f = open_new_file(idx, mode, ec);
++			if (f == nullptr) return nullptr;
++			// unbuffered: every write reaches the system at once (a reader with its own descriptor - the player's
++			// stream - never misses data of a finished piece), and reads are never served from a stale buffer
++			std::setvbuf(f, nullptr, _IONBF, 0);
++			if (m_handles.size() >= max_open_handles)
++			{
++				::fclose(m_handles.back().file);
++				m_handles.pop_back();
++			}
++			m_handles.insert(m_handles.begin(), open_handle{idx, write, f});
++		}
++
++		// a kept handle can be anywhere: always position it
++		if (portable_fseeko(f, offset, SEEK_SET) != 0)
++		{
++			ec.ec.assign(errno, generic_category());
++			ec.file(idx);
++			ec.operation = operation_t::file_seek;
++			return nullptr;
++		}
++		return f;
++	}
++
++	FILE* posix_storage::open_new_file(file_index_t idx, open_mode_t const mode
++		, storage_error& ec)
++	{
+ 		std::string const fn = files().file_path(idx, m_save_path);
+ 
+ 		auto const* mode_str = (mode & open_mode::write)
+@@ -480,7 +538,7 @@
+ 				{
+ 					ec.file(idx);
+ 					ec.operation = operation_t::mkdir;
+-					return file_pointer{};
++					return nullptr;
+ 				}
+ 
+ 				// now that we've created the directories, try again
+@@ -497,29 +555,17 @@
+ 					ec.ec.assign(errno, generic_category());
+ 					ec.file(idx);
+ 					ec.operation = operation_t::file_open;
+-					return file_pointer{};
++					return nullptr;
+ 				}
+ 			}
+ 			else
+ 			{
+ 				ec.file(idx);
+ 				ec.operation = operation_t::file_open;
+-				return file_pointer{};
+-			}
+-		}
+-
+-		if (offset != 0)
+-		{
+-			if (portable_fseeko(f, offset, SEEK_SET) != 0)
+-			{
+-				ec.ec.assign(errno, generic_category());
+-				ec.file(idx);
+-				ec.operation = operation_t::file_seek;
+-				return file_pointer{};
++				return nullptr;
+ 			}
+ 		}
+-
+-		return file_pointer{f};
++		return f;
+ 	}
+ 
+ 	bool posix_storage::use_partfile(file_index_t const index) const
+diff -ruN libtorrent-rasterbar-2.0.16/src/random.cpp libtorrent-rasterbar-2.0.16/src/random.cpp
+--- libtorrent-rasterbar-2.0.16/src/random.cpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/src/random.cpp	2026-12-09 21:29:11.541261541 +0300
+@@ -106,8 +106,12 @@
+ 			static std::seed_seq seed({dev(), dev(), dev(), dev()});
+ 			static std::mt19937 rng(seed);
+ #else
+-			thread_local static std::seed_seq seed({dev(), dev(), dev(), dev()});
+-			thread_local static std::mt19937 rng(seed);
++			// V7 NG27: only the (trivially destructible) engine is thread-local. A thread_local seed_seq owns a vector,
++			// and a thread_local with a destructor needs __cxa_thread_atexit_impl, which the PS4 does not have.
++			thread_local static std::mt19937 rng = [] {
++				std::seed_seq seed({dev(), dev(), dev(), dev()});
++				return std::mt19937(seed);
++			}();
+ #endif
+ #endif
+ 			return rng;
+diff -ruN libtorrent-rasterbar-2.0.16/src/session_impl.cpp libtorrent-rasterbar-2.0.16/src/session_impl.cpp
+--- libtorrent-rasterbar-2.0.16/src/session_impl.cpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/src/session_impl.cpp	2026-12-09 21:20:39.051018448 +0300
+@@ -2139,7 +2139,8 @@
+ #endif
+ 			}
+ 
+-#if defined TORRENT_ANDROID && __ANDROID_API__ >= 24
++#if (defined TORRENT_ANDROID && __ANDROID_API__ >= 24) || defined TORRENT_ORBIS
++			// V7 NG27: the same on the PS4 (no interface or route enumeration there).
+ 			// For Android API >= 24, enum_routes with the current NETLINK based
+ 			// implementation is unsupported (maybe in the future the operation
+ 			// will be restore using another implementation). If routes is empty,
+diff -ruN libtorrent-rasterbar-2.0.16/src/time.cpp libtorrent-rasterbar-2.0.16/src/time.cpp
+--- libtorrent-rasterbar-2.0.16/src/time.cpp	2026-11-23 21:19:34.000000000 +0300
++++ libtorrent-rasterbar-2.0.16/src/time.cpp	2026-12-09 21:20:29.407178181 +0300
+@@ -34,6 +34,20 @@
+ 
+ #include <chrono>
+ 
++#if defined TORRENT_CLOCK_GETTIME_ID && !defined TORRENT_BUILD_SIMULATOR
++#include <time.h>
++
++namespace libtorrent {
++
++	monotonic_clock::time_point monotonic_clock::now() noexcept
++	{
++		timespec ts{};
++		::clock_gettime(TORRENT_CLOCK_GETTIME_ID, &ts);
++		return time_point(duration(std::int64_t(ts.tv_sec) * 1000000000 + ts.tv_nsec));
++	}
++}
++#endif
++
+ namespace libtorrent { namespace aux {
+ 
+ 	time_point time_now() { return clock_type::now(); }

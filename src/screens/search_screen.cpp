@@ -9,11 +9,19 @@
 //
 // Playlist (M3U) sources only have Live TV: the filters are All / Live TV. Search covers the source that is
 // open (like Favorites and Recently Watched, which are per source). A refreshed playlist re-runs the query.
+//
+// Stremio add-ons: the add-ons' own search is asked too (every catalog that answers a search, REMOTE_DELAY after the
+// last key), its titles added after the ones already in the lists. An episode search ("dark s01e03", "dark 1x03",
+// "dark sezon 1 bölüm 3") searches for the series and puts "Dark · S01 E03" first: it opens the series on that
+// episode.
+
+#include <set>
 
 #include "common.h"
 #include "../core/format.h"
 #include "../platform/clock.h"
 #include "../platform/log.h"
+#include "../iptv/episode_query.h"
 #include "../ui/keyboard_model.h"
 
 using namespace c2d;
@@ -32,10 +40,18 @@ namespace {
 
     const char *FILTER_KEYS[] = {"search.filter_all", "home.movies", "home.series", "home.live_tv"};
 
+    // seconds after the last key before the add-ons are asked (NG28: 1.0, was 0.7: on the controller's keyboard a
+    // key takes longer than 0.7 s, so every key asked the add-ons; an answer in flight is cancelled by the next)
+    const double REMOTE_DELAY = 1.0;
+    const size_t EPISODE_SHORTCUTS = 3;
+
     struct Result {
         ContentType type;
-        int index;   // into the catalog of that type
+        int index;   // into the catalog of that type (remote: into the add-ons' answer)
         int score;
+        bool remote = false;   // from the add-ons' search, not in the lists
+        int season = 0;        // an episode shortcut: the series opened on this season / episode
+        int episode = 0;
     };
 
     class SearchScreen : public Screen, public ui::ListView::Adapter {
@@ -49,13 +65,13 @@ namespace {
             }
             liveGen = app.session().liveGeneration;
             ui::background(this);
-            ui::Label *title = screens::header(this, tr("home.search"));
+            ui::Label *title = screens::header(this, tr("home.search"), "", screens::Section::Search);
             context = new screens::HeaderContext(this, title);
 
             // query: one wide field over the keyboard and the results
             field = ui::box(this, FloatRect(theme::SAFE_X, L::FIELD_Y, theme::CONTENT_W, L::FIELD_H), theme::surface(),
                             theme::RADIUS);
-            field->setOutlineColor(theme::accent());
+            field->setOutlineColor(theme::divider());   // where typing goes; the light stays on the focused key
             auto *icon = new ui::IconButton(ui::Icon::Search, 52);
             icon->setPosition(16, (L::FIELD_H - 52) / 2);
             field->add(icon);
@@ -100,6 +116,10 @@ namespace {
             hints = screens::hintBar(this, {});
             list->setFocused(false);
             refresh();
+        }
+
+        ~SearchScreen() override {
+            remoteToken.cancel();
         }
 
         const char *name() const override { return "search"; }
@@ -152,6 +172,10 @@ namespace {
                 dueAt = 0;
                 run(false);
                 redraw();
+            }
+            if (remoteDueAt > 0 && now >= remoteDueAt) {
+                remoteDueAt = 0;
+                askAddons();
             }
             // a catalog finished loading or was refreshed: search again so its results appear
             if (app.vod().generation() != vodGen) {
@@ -212,7 +236,7 @@ namespace {
                     std::string category = categoryName(c.categoryId);
                     r.meta->setText(category.empty() ? tr("home.kind_live") : tr("home.kind_live") + sep + category);
                 } else if (res.type == ContentType::Movie) {
-                    const Movie &m = app.vod().movies().items()[(size_t) res.index];
+                    const Movie &m = movieOf(res);
                     std::shared_ptr<ImageSet> img = app.images().get(ImageKind::Poster, m.icon);
                     r.poster->set(m.title, img ? img->at(0).texture : nullptr, img ? img->at(0).size : Vector2i());
                     r.title->setText(m.title);
@@ -229,11 +253,13 @@ namespace {
                     }
                     r.meta->setText(meta);
                 } else {
-                    const Series &se = app.vod().series().items()[(size_t) res.index];
+                    const Series &se = seriesOf(res);
                     std::shared_ptr<ImageSet> img = app.images().get(ImageKind::Poster, se.cover);
                     r.poster->set(se.title, img ? img->at(0).texture : nullptr, img ? img->at(0).size : Vector2i());
-                    r.title->setText(se.title);
-                    std::string meta = tr("home.kind_series");
+                    r.title->setText(res.season > 0 ? se.title + sep + (res.episode > 0 ? fmt::episodeCode(res.season, res.episode)
+                                                                                         : tr("detail.season_number", {std::to_string(res.season)}))
+                                                    : se.title);
+                    std::string meta = tr(res.season > 0 ? "search.episode_shortcut" : "home.kind_series");
                     if (se.year > 0) {
                         meta += sep + std::to_string(se.year);
                     }
@@ -441,7 +467,10 @@ namespace {
         }
 
         void run(bool keepSelection) {
-            std::string query = keyboard.text();
+            std::string typed = keyboard.text();
+            // "dark s01e03": the series is searched for; the season / episode become a shortcut
+            epquery::Query eq = epquery::parse(typed);
+            std::string query = eq.season > 0 ? eq.title : typed;
             double t0 = clockx::monotonic();
             all.clear();
             totals[1] = totals[2] = totals[3] = 0;
@@ -465,9 +494,53 @@ namespace {
                 std::stable_sort(all.begin(), all.end(), [](const Result &a, const Result &b) {
                     return a.score > b.score;
                 });
+                // the add-ons' answer for this text: the titles the lists do not have, after the others
+                if (remoteFor == query) {
+                    std::set<std::string> known;
+                    for (const auto &r: all) {
+                        known.insert(r.type == ContentType::Movie ? "m" + movieOf(r).streamId
+                                     : r.type == ContentType::Series ? "s" + seriesOf(r).seriesId : "");
+                    }
+                    for (size_t i = 0; i < remoteMovies.size(); i++) {
+                        if (known.insert("m" + remoteMovies[i].streamId).second) {
+                            Result r{ContentType::Movie, (int) i, 0};
+                            r.remote = true;
+                            all.push_back(r);
+                            totals[1]++;
+                        }
+                    }
+                    for (size_t i = 0; i < remoteSeries.size(); i++) {
+                        if (known.insert("s" + remoteSeries[i].seriesId).second) {
+                            Result r{ContentType::Series, (int) i, 0};
+                            r.remote = true;
+                            all.push_back(r);
+                            totals[2]++;
+                        }
+                    }
+                }
+                if (eq.season > 0) {
+                    // the first series found, opened on that episode, at the top
+                    std::vector<Result> shortcuts;
+                    for (const auto &r: all) {
+                        if (r.type == ContentType::Series && r.season == 0 && shortcuts.size() < EPISODE_SHORTCUTS) {
+                            Result e = r;
+                            e.season = eq.season;
+                            e.episode = eq.episode;
+                            shortcuts.push_back(e);
+                        }
+                    }
+                    all.insert(all.begin(), shortcuts.begin(), shortcuts.end());
+                    totals[2] += (int) shortcuts.size();
+                }
             }
             totals[0] = totals[1] + totals[2] + totals[3];
-            lastQuery = query;
+            lastQuery = typed;
+            // Stremio add-ons: their search for this text, shortly after the last key
+            if (app.session().profile.isAddon() && search::normalize(query).size() >= 2 && query != remoteFor
+                && query != remotePending) {
+                remotePending = query;
+                remoteDueAt = app.now() + REMOTE_DELAY;
+            }
             double ms = (clockx::monotonic() - t0) * 1000;
             LOG_V("search", "query of %d chars: %d movies, %d series, %d live in %.1f ms", (int) query.size(),
                   totals[1], totals[2], totals[3], ms);
@@ -508,10 +581,50 @@ namespace {
                 app.push(screens::makeLivePlayer(app, liveResults, position, nullptr,
                                                  livenav::Group::of(livenav::Group::Kind::Results)));
             } else if (r.type == ContentType::Movie) {
-                app.push(screens::makeMovieDetail(app, app.vod().movies().items()[(size_t) r.index]));
+                app.push(screens::makeMovieDetail(app, movieOf(r)));
+            } else if (r.season > 0) {
+                app.push(screens::makeSeriesDetail(app, seriesOf(r), r.season, r.episode));
             } else {
-                app.push(screens::makeSeriesDetail(app, app.vod().series().items()[(size_t) r.index]));
+                app.push(screens::makeSeriesDetail(app, seriesOf(r)));
             }
+        }
+
+        const Movie &movieOf(const Result &r) const {
+            return r.remote ? remoteMovies[(size_t) r.index] : app.vod().movies().items()[(size_t) r.index];
+        }
+
+        const Series &seriesOf(const Result &r) const {
+            return r.remote ? remoteSeries[(size_t) r.index] : app.vod().series().items()[(size_t) r.index];
+        }
+
+        // the add-ons' search (StremioService::search); its answers arrive add-on by add-on
+        void askAddons() {
+            std::string query = remotePending;
+            remotePending.clear();
+            if (query.empty()) {
+                return;
+            }
+            remoteToken.cancel();
+            remoteBusy = true;
+            std::weak_ptr<bool> w = remoteAlive;
+            LOG_I("search", "asking the add-ons (%d chars)", (int) query.size());
+            remoteToken = app.sources().addons().search(app.session().profile, query,
+                                                        [this, w, query](const StremioService::SearchUpdate &u) {
+                if (!w.lock()) {
+                    return;
+                }
+                remoteFor = query;
+                remoteMovies = u.movies;
+                remoteSeries = u.series;
+                remoteBusy = !u.done;
+                remoteAsked = u.asked;
+                if (u.done) {
+                    LOG_I("search", "add-ons answered: %zu movies, %zu series from %d of %d add-ons", u.movies.size(),
+                          u.series.size(), u.answered, u.asked);
+                }
+                run(true);
+                redraw();
+            });
         }
 
         void requestImages() {
@@ -527,9 +640,9 @@ namespace {
                 if (r.type == ContentType::Live) {
                     req.push_back({ImageKind::Logo, app.session().live.channels()[(size_t) r.index].icon});
                 } else if (r.type == ContentType::Movie) {
-                    req.push_back({ImageKind::Poster, app.vod().movies().items()[(size_t) r.index].icon});
+                    req.push_back({ImageKind::Poster, movieOf(r).icon});
                 } else {
-                    req.push_back({ImageKind::Poster, app.vod().series().items()[(size_t) r.index].cover});
+                    req.push_back({ImageKind::Poster, seriesOf(r).cover});
                 }
             }
             app.images().want(req);
@@ -582,7 +695,7 @@ namespace {
 
             bool searched = !search::normalize(lastQuery).empty();
             // chips fitted to their text, in the order this source has them
-            float cx = L::RESULTS_X;
+            float cx = L::RESULTS_X - ui::Chip::PAD;   // the first tab's text starts at the column's edge
             for (int f: filters) {
                 chips[f]->setText(searched ? tr(FILTER_KEYS[f]) + "  " + countText(totals[f]) : tr(FILTER_KEYS[f]));
                 chips[f]->setState(f == filter, false);
@@ -598,6 +711,9 @@ namespace {
                                                     {countText(n), lastQuery, tr(FILTER_KEYS[filter])});
                 if ((int) shown.size() < n) {
                     text += "  " + tr("search.best_shown", {countText((int) shown.size())});
+                }
+                if (remoteBusy || remoteDueAt > 0) {
+                    text += "  " + tr("search.asking_addons");
                 }
                 summary->setText(text);
             }
@@ -638,6 +754,16 @@ namespace {
         }
 
         KeyboardModel keyboard;
+        // Stremio add-ons' search
+        std::vector<Movie> remoteMovies;
+        std::vector<Series> remoteSeries;
+        std::string remoteFor;       // the text the remote results answer
+        std::string remotePending;   // the text to ask for at remoteDueAt
+        double remoteDueAt = 0;
+        bool remoteBusy = false;
+        int remoteAsked = 0;
+        CancelToken remoteToken;
+        std::shared_ptr<bool> remoteAlive = std::make_shared<bool>(true);
         int filter;
         bool playlist = false;
         std::vector<int> filters;   // the filters this source has (0 All, 1 Movies, 2 Series, 3 Live TV)

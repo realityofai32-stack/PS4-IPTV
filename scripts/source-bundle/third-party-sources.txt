@@ -1,0 +1,30 @@
+# NG25: the third-party source archives of everything linked into V7 Player's packages, as PacBrew built the PS4
+# libraries V7 links (ps4-openorbis-portlibs d6a523a5a4a7b86846d91134d40a34357721a273, ps4-openorbis
+# 16f27e38760ea21eaf1187d0edbf4342c4a44021: the same package releases toolchain/downloads holds) and as V7's own build
+# scripts rebuild FFmpeg, libmpv's members and Mbed TLS. scripts/make-source-bundle.sh takes each archive from
+# toolchain/downloads when its SHA-256 matches, else (with --fetch) downloads it and checks the SHA-256.
+# name | file | sha256 | url [more urls: tried in order until one gives the SHA-256]
+ffmpeg | ffmpeg-5.0.tar.xz | 51e919f7d205062c0fd4fae6243a84850391115104ccf1efc451733bc0ac7298 | https://ffmpeg.org/releases/ffmpeg-5.0.tar.xz
+mpv | libmpv-0.34.1.tar.gz | 32ded8c13b6398310fa27767378193dc1db6d78b006b70dbcbd3123a1445e746 | https://github.com/mpv-player/mpv/archive/v0.34.1.tar.gz
+mbedtls | mbedtls-2.16.6-apache.tgz | 66455e23a6190a30142cdc1113f7418158839331a9d8e6b0778631d077281770 | https://sources.buildroot.net/mbedtls/mbedtls-2.16.6-apache.tgz
+libass | libass-0.14.0.tar.xz | 881f2382af48aead75b7a0e02e65d88c5ebd369fe46bc77d9270a94aa8fd38a2 | https://github.com/libass/libass/releases/download/0.14.0/libass-0.14.0.tar.xz
+fribidi | fribidi-1.0.4.tar.bz2 | 94bdfe553e004d8bd095b109e182682311dd511740d5083326d1582f1df237be | https://github.com/fribidi/fribidi/releases/download/v1.0.4/fribidi-1.0.4.tar.bz2
+freetype | freetype-2.10.1.tar.gz | 3a60d391fd579440561bf0e7f31af2222bc610ad6ce4d9d7bd2165bca8669110 | https://downloads.sourceforge.net/project/freetype/freetype2/2.10.1/freetype-2.10.1.tar.gz http://download.savannah.gnu.org/releases/freetype/freetype-2.10.1.tar.gz
+# 1.0.0: the archive scripts/build-media-libs-patched.sh rebuilds FreeType from (the same release as the .tar.gz above;
+# FreeType, FriBidi and libass carry the fixes in v7-player/scripts/media-libs-patches/)
+freetype-xz | freetype-2.10.1.tar.xz | 16dbfa488a21fe827dc27eaf708f42f7aa3bb997d745d31a19781628c36ba26f | https://downloads.sourceforge.net/project/freetype/freetype2/2.10.1/freetype-2.10.1.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.10.1.tar.xz
+curl | curl-7.80.0.tar.xz | a132bd93188b938771135ac7c1f3ac1d3ce507c1fcbef8c471397639214ae2ab | https://curl.se/download/curl-7.80.0.tar.xz
+zlib | zlib-1.3.1.tar.gz | 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 | https://zlib.net/fossils/zlib-1.3.1.tar.gz
+bzip2 | bzip2_1.0.6.orig.tar.bz2 | d70a9ccd8bdf47e302d96c69fecd54925f45d9c7b966bb4ef5f56b770960afa7 | https://snapshot.debian.org/file/3725a0554fa6bb654ef2728fef36bc06aed4e388 http://http.debian.net/debian/pool/main/b/bzip2/bzip2_1.0.6.orig.tar.bz2
+libpng | libpng-1.6.37.tar.xz | 505e70834d35383537b6491e7ae8641f1a4bed1876dbfe361201fc80868d88ca | https://download.sourceforge.net/libpng/libpng-1.6.37.tar.xz
+opus | opus-1.3.tar.gz | 4f3d69aefdf2dbaf9825408e452a8a414ffc60494c70633560700398820dc550 | https://archive.mozilla.org/pub/opus/opus-1.3.tar.gz
+libsamplerate | libsamplerate-0.1.9.tar.gz | 0a7eb168e2f21353fb6d84da152e4512126f7dc48ccb0be80578c565413444c1 | https://github.com/libsndfile/libsamplerate/releases/download/0.1.9/libsamplerate-0.1.9.tar.gz http://www.mega-nerd.com/libsamplerate/libsamplerate-0.1.9.tar.gz
+libconfig | libconfig-1.7.3.tar.gz | 545166d6cac037744381d1e9cc5a5405094e7bfad16a411699bcff40bbb31ee7 | https://github.com/hyperrealm/libconfig/releases/download/v1.7.3/libconfig-1.7.3.tar.gz
+sdl2-ps4 | SDL-bf797a5315c7dbc0757d8ae7228e2dff1bf370cb.zip | 97b6ed13fb3aa49dfa35737981458c6cecf8baae5fa87ae7216bcb2a09df70a9 | https://github.com/PacBrew/SDL/archive/bf797a5315c7dbc0757d8ae7228e2dff1bf370cb.zip
+musl-ps4 | ps4-openorbis-musl-140a653299ffcb1457bc63a5ab1f507d7bb37c54.zip | 6094df1c1f37f56392fd1b30f67222976268b940a174219ff42731e27c7e0a6b | https://github.com/PacBrew/ps4-openorbis-musl/archive/140a653299ffcb1457bc63a5ab1f507d7bb37c54.zip
+openorbis | OpenOrbis-PS4-Toolchain-cd480230b946239f758333ef0dff40d67c5f0c20.zip | b77f9ba633cfe1cc829220321ea808b8990f4a625ccbad75b4f8f7686a9d8161 | https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/archive/cd480230b946239f758333ef0dff40d67c5f0c20.zip
+llvm-runtimes | llvm-project-12.0.1.src.tar.xz | 129cb25cd13677aad951ce5c2deb0fe4afc1e9d98950f53b51bdcfb5a73afa0e | https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.1/llvm-project-12.0.1.src.tar.xz
+# NG27: the BitTorrent engine, built from source by scripts/build-libtorrent.sh (its PS4 changes are in v7-player/
+# scripts/libtorrent-ps4/); Boost is used as headers only
+libtorrent | libtorrent-rasterbar-2.0.16.tar.gz | 8463b8d786141c3923dbf54ab34e5c3312af9913b591239cb0e30f66ead34b9b | https://github.com/arvidn/libtorrent/releases/download/v2.0.16/libtorrent-rasterbar-2.0.16.tar.gz
+boost | boost-1.86.0-b2-nodocs.tar.xz | a4d99d032ab74c9c5e76eddcecc4489134282245fffa7e079c5804b92b45f51d | https://github.com/boostorg/boost/releases/download/boost-1.86.0/boost-1.86.0-b2-nodocs.tar.xz

@@ -1,0 +1,111 @@
+wait 6
+press up 2
+press right 10
+press x 1
+wait 2
+shot c0
+press right 1
+press down 12
+wait 1
+shot c0b
+press o 1
+press down 1
+press right 1
+wait 1
+shot c1
+press down 9
+wait 1
+shot c1b
+press down 9
+wait 1
+shot c1c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c2
+press down 9
+wait 1
+shot c2b
+press down 9
+wait 1
+shot c2c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c3
+press down 9
+wait 1
+shot c3b
+press down 9
+wait 1
+shot c3c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c4
+press down 9
+wait 1
+shot c4b
+press down 9
+wait 1
+shot c4c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c5
+press down 9
+wait 1
+shot c5b
+press down 9
+wait 1
+shot c5c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c6
+press down 9
+wait 1
+shot c6b
+press down 9
+wait 1
+shot c6c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c7
+press down 9
+wait 1
+shot c7b
+press down 9
+wait 1
+shot c7c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c8
+press down 9
+wait 1
+shot c8b
+press down 9
+wait 1
+shot c8c
+press o 1
+press down 1
+press right 1
+wait 1
+shot c9
+press down 9
+wait 1
+shot c9b
+press down 9
+wait 1
+shot c9c
+press o 1
+quit

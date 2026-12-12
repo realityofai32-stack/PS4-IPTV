@@ -1,10 +1,11 @@
 // V7 Player design-system components, built on libcross2d shapes and ui::Label like ui/widgets.h:
 //   BrandMark / Brand   the V7 monogram (vector, any size) and the horizontal "monogram + name" lockup
-//   Chip                tabs, filters and season chips (rest / selected / focused)
+//   Chip                text tabs: filters and seasons (rest / selected / focused)
 //   ProgressBar         thin rounded track + accent fill
 //   IconButton          round navigation button with a vector icon (search, favorites, downloads, settings)
 //   TopNav              Home's navigation bar: brand, primary sections, icon actions, clock
 //   EmptyState          short title + one-line explanation (+ optional action hint), centred or left-aligned
+//   AmbientLight        the short light along a framed poster's edges (images/ambient.h)
 //   Backdrop            ambient artwork: an enlarged, darkened poster with eased fades into the background
 //   fade()              an eased (smoothstep) gradient: no visible band where it starts or ends
 //   RowFrame            a list row on the background: divider at rest, surface + accent edge when focused
@@ -22,7 +23,9 @@
 
 #include "cross2d/c2d.h"
 #include "brand_art.h"
+#include "pictogram.h"
 #include "image_fit.h"
+#include "../images/ambient.h"
 #include "text.h"
 #include "theme.h"
 
@@ -54,6 +57,8 @@ namespace ui {
 
     class Chip : public c2d::RectangleShape {
     public:
+        static constexpr float PAD = 22;   // beside the text: a row of tabs starts this far left of the margin
+
         // width 0 = fit the text (+ padding)
         Chip(const std::string &text, float x, float y, float width = 0, float height = theme::CHIP_H);
 
@@ -67,7 +72,10 @@ namespace ui {
     private:
         void layout();
 
+        static constexpr float UNDERLINE_H = 3;
+
         Label *caption;
+        c2d::RectangleShape *underline;   // under the selected one at rest
         float fixedWidth;
         bool selected = false;
         bool focused = false;
@@ -98,50 +106,79 @@ namespace ui {
 
         void setFocused(bool focused);
 
+        // the page it opens is the one shown (an accent icon)
+        void setCurrent(bool current);
+
         // small accent badge with a number (0 hides it), e.g. downloads in progress
         void setBadge(int count);
 
     private:
-        void addPart(c2d::Shape *shape, bool outline);
+        void refresh();
 
-        std::vector<std::pair<c2d::Shape *, bool>> parts;   // shape, drawn as an outline
+        Pictogram *glyph;
         c2d::CircleShape *badge;
         Label *badgeText;
         bool focused = false;
+        bool current = false;
     };
 
-    // Home's navigation: [V7]  Home  Live TV  Movies  Series ............ (search)(favorites)(downloads)(settings)  22:14
-    // (the V7 symbol only: no product name next to it)
-    // Sections are text tabs (the current one strong with an accent underline, the focused one an accent pill);
-    // the secondary actions are small transparent round buttons. Nothing is boxed at rest.
+    // The navigation of the V7 design, on Home and on every page of a section:
+    //   [V7] | [Home] [Live TV] [Movies] [Series] [Local Media] ....... (Search) | (star) (download) (gear)  22:14
+    // Sections are boxed tabs with a line icon; the section of the page is tinted with an accent icon and underline.
+    // Items: the sections, then Search, Favorites, Downloads, Settings (setFocus / setCurrent index them in that
+    // order). A hairline runs under it (layout::home::HAIRLINE_Y). Pages other than Home show it without focus.
     class NavTab;
+    class SourceChip;
+
+    struct NavSection {
+        std::string text;
+        Pict icon;
+    };
 
     class TopNav : public c2d::RectangleShape {
     public:
-        TopNav(const std::vector<std::string> &sections, const std::vector<Icon> &icons);
+        TopNav(const std::vector<NavSection> &sections, const std::string &searchText);
 
-        int itemCount() const { return (int) (pills.size() + buttons.size()); }
+        int itemCount() const;
 
         int sectionCount() const { return (int) pills.size(); }
 
-        // index < sectionCount(): a section, otherwise an icon; -1 = nothing focused
+        // index < sectionCount(): a section, then Search, Favorites, Downloads, Settings, the source chip (when there
+        // is one: hasSource()); -1 = nothing focused
         void setFocus(int index);
 
-        // the section the user is in (drawn as selected while the focus is elsewhere)
-        void setCurrent(int section);
+        // NG28-FIX1: the active source, right of the icons: [round mark with its initials] name. Only Home focuses it
+        // (it opens the source selector). Long section names (Turkish) leave the round mark alone.
+        bool hasSource() const { return chip != nullptr; }
+
+        int sourceIndex() const { return hasSource() ? (int) pills.size() + 1 + (int) buttons.size() : -1; }
+
+        // every navigation built from now on shows this source (empty name: none); texts already short
+        static void setSource(const std::string &name, const std::string &initials);
+
+        // the item the page belongs to (drawn as selected while the focus is elsewhere; -1: none)
+        void setCurrent(int item);
 
         void setClock(const std::string &text);
 
+        // icon: 0 Search, 1 Favorites, 2 Downloads, 3 Settings
         void setBadge(int icon, int count);
 
-        // the focused icon's name, shown under it ("Search")
+        // the focused icon's name, shown under it ("Downloads")
         void setIconCaption(const std::string &text);
 
         const std::string &clockText() const;
 
+        ~TopNav() override;
+
+        // every navigation on screen shows this time (the app calls it about once a second)
+        static void setClocks(const std::string &text);
+
     private:
         std::vector<NavTab *> pills;
+        NavTab *search;
         std::vector<IconButton *> buttons;
+        SourceChip *chip = nullptr;
         Label *clock;
         Label *iconCaption;
         int focus = -1;
@@ -198,6 +235,26 @@ namespace ui {
         bool left;
     };
 
+    // A very faint light behind a poster in the poster's own colour (images/ambient.h): a soft ellipse, strongest behind
+    // the poster and gone long before the text. It has no edges, and its strength is limited (much more so for pale
+    // posters), so it never reads as haze or fog.
+    class AmbientLight : public c2d::RectangleShape {
+    public:
+        AmbientLight();
+
+        // art: where the poster is drawn (the same parent's coordinates), radius: its corners. Draws its picture again
+        // only when the poster's colours or size changed. Includes the poster's soft shadow: no separate one.
+        void show(const c2d::FloatRect &art, float radius, const images::EdgeColors &edges);
+
+        void hide();
+
+    private:
+        std::shared_ptr<c2d::Texture> texture;
+        images::EdgeColors shown;
+        int shownW = 0, shownH = 0, shownRadius = -1;
+        bool drawable = false;
+    };
+
     // Ambient artwork behind a hero or a detail page: one layer that dissolves into the page, never a framed
     // picture. The artwork is dimmed by texture modulation, shaded, then faded into the background on every edge
     // that is not a screen edge, with eased gradients (no band where a fade starts or ends). Placement comes from
@@ -208,7 +265,7 @@ namespace ui {
     //              PosterStyle sets its size limits (Home: never enlarged past a quality limit, v3.1) and an
     //              optional colour field: the poster's own average colour, dimmed, filling the box behind and
     //              right of the poster and fading out to its left, so a smaller poster still reads as one layer.
-    // Without an image only a faint neutral glow is drawn.
+    // Without an image nothing is drawn: the plain page.
     class Backdrop : public c2d::RectangleShape {
     public:
         enum class Art {
@@ -266,11 +323,8 @@ namespace ui {
         // brighter (layout::home::HERO_BACKDROP_TINT / _SHADE); its left fade keeps the text readable.
         void setLevel(uint8_t tint, uint8_t shadeAlpha);
 
-        // no artwork, a soft tint instead (the Home hero behind its showcase poster, images/hero_art.h ambientArea):
-        // `core` (box coordinates) is solid `color`; it eases to nothing over `fadeLeft` / `fadeRight` to its sides and
-        // `fadeY` above / below it (smoothstep fades, no band, no rectangle edge). set() / set(nullptr) end it.
-        void setAmbient(const c2d::Color &color, const c2d::FloatRect &core, float fadeLeft, float fadeRight,
-                        float fadeY);
+        // nothing at all - no artwork, tint or glow: the clean page behind the Home hero's framed poster
+        void setPlain();
 
         // the area the artwork covers (box coordinates; empty without artwork): for tests and layout checks
         c2d::FloatRect artRect() const;
@@ -284,16 +338,12 @@ namespace ui {
         c2d::RectangleShape *posterBottom; // dissolves a short poster's bottom edge (PosterStyle::bottomFade)
         c2d::RectangleShape *washField;    // the colour field behind / right of the poster
         c2d::RectangleShape *washFade;     // ... fading out to its left
-        c2d::RectangleShape *ambientRight; // setAmbient: the tint eases out to the right, ...
-        c2d::RectangleShape *ambientTop;   // ... above ...
-        c2d::RectangleShape *ambientBottom; // ... and below its core (page-coloured fades over it)
         PosterStyle style;
         Shown info;
         float anchor = 0.3f;
         bool recrop = false;
         bool washed = false;
         c2d::Color washColor;
-        c2d::GradientRectangle *glow;
         std::shared_ptr<c2d::Texture> shown;
     };
 }

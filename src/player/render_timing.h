@@ -9,6 +9,8 @@ struct RenderTiming {
     double totalMs = 0;
     double maxMs = 0;
     unsigned long slow = 0;      // calls that took longer than SLOW_MS
+    unsigned long quads = 0;
+    double quadTotalMs = 0;       // CPU submitting the final video quad
     static constexpr double SLOW_MS = 33.0;
 
     void add(double ms) {

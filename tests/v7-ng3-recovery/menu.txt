@@ -1,0 +1,12 @@
+wait 1
+open settings
+wait 0.5
+expect settings
+press down 6
+press right
+press x
+wait 0.5
+expect console-test
+press x
+wait 3
+quit

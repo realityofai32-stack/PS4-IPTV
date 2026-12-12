@@ -1,0 +1,48 @@
+[
+ {
+  "start": 0.5,
+  "end": 2.4,
+  "text": "Şimdi değil, İstanbul'a gidiyoruz.\nNo, not now: we are going to Istanbul.",
+  "fill": "#ffffff",
+  "outline": "#000000"
+ },
+ {
+  "start": 2.6,
+  "end": 4.4,
+  "text": "Yellow speaker, black outline\nSarı konuşmacı: ğüşıöç",
+  "fill": "#ffe600",
+  "outline": "#101010"
+ },
+ {
+  "start": 4.6,
+  "end": 6.4,
+  "text": "White text on a see-through box\nYarı saydam kutu",
+  "fill": "#ffffff",
+  "box": "#00000090"
+ },
+ {
+  "start": 6.6,
+  "end": 8.4,
+  "parts": [
+   {
+    "text": "Cyan and green lines",
+    "fill": "#00ffff",
+    "outline": "#000000",
+    "y": 0.1
+   },
+   {
+    "text": "Second region at the bottom",
+    "fill": "#30ff30",
+    "outline": "#000000"
+   }
+  ]
+ },
+ {
+  "start": 8.6,
+  "end": 9.8,
+  "text": "Last cue - son satır",
+  "fill": "#ffffff",
+  "outline": "#000000",
+  "size": 72
+ }
+]

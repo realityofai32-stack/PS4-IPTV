@@ -1,7 +1,8 @@
 // Renders the V7 Player package images from the app's own brand geometry (src/ui/brand_art.h) as binary PPM files;
 // assets/make_brand.sh turns them into the PNGs the PKG carries:
-//   pic1.ppm   1920 x 1080: the system's start image = the in-app loading screen's first frame in V7 Blue
-//   icon0.ppm  512 x 512:   the home-screen icon (V7 Blue)
+//   pic1.ppm   1920 x 1080: the system's start image: a neutral page and monogram (no accent colour)
+//   icon0.ppm  512 x 512:   the home-screen icon (V7 White): V7 Player Lite's
+//   icon0-premium.ppm       V7 Player Premium's (champagne gold, a gold rule under the monogram)
 //   preview-<accent>.ppm  (with --previews) the loading screen's first frame in every accent, for review only
 // Usage: brand_render <output dir> [--previews]
 
@@ -42,7 +43,7 @@ int main(int argc, char **argv) {
     const brandart::Colors blue = brandart::colorsOf(palette::ACCENTS[palette::DEFAULT_ACCENT]);
 
     brandart::Mesh splash;
-    brandart::splash::frame(splash, blue, 0.0);
+    brandart::splash::startImage(splash);
     if (!writePpm(out + "/pic1.ppm", brandraster::render(splash, 1920, 1080, blue.background, 3, true))) {
         return 1;
     }
@@ -50,6 +51,13 @@ int main(int argc, char **argv) {
     brandart::icon::frame(icon, blue);
     if (!writePpm(out + "/icon0.ppm", brandraster::render(icon, brandart::icon::SIZE, brandart::icon::SIZE,
                                                           blue.background, 4, true))) {
+        return 1;
+    }
+    // NG25: V7 Player Premium's icon (src/ui/brand_art.h: icon::premiumFrame)
+    brandart::Mesh premium;
+    brandart::icon::premiumFrame(premium);
+    if (!writePpm(out + "/icon0-premium.ppm", brandraster::render(premium, brandart::icon::SIZE, brandart::icon::SIZE,
+                                                                  blue.background, 4, true))) {
         return 1;
     }
     if (previews) {

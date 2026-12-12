@@ -1,0 +1,11 @@
+# Compile definitions shared by the libtorrent build (scripts/build-libtorrent.sh) and every source that includes its
+# headers (CMakeLists.txt, the host tests). libtorrent's ABI depends on them: they must be identical on both sides.
+BOOST_ASIO_DISABLE_KQUEUE
+BOOST_ASIO_DISABLE_EPOLL
+BOOST_ASIO_DISABLE_EVENTFD
+BOOST_ASIO_DISABLE_TIMERFD
+BOOST_ASIO_DISABLE_SERIAL_PORT
+BOOST_ASIO_HAS_MSG_NOSIGNAL
+BOOST_ASIO_NO_DEPRECATED
+BOOST_ASIO_ENABLE_CANCELIO
+_FILE_OFFSET_BITS=64

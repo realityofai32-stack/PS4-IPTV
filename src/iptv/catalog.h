@@ -265,6 +265,30 @@ namespace iptv {
 
         const std::vector<Category> &categories() const { return cats; }
 
+        // NG27-FIX1: a category whose titles may belong to another category too (the Stremio account's library): it
+        // lists `ids` (those in the catalog, in that order) and comes first (replacing a category of that id);
+        // nothing else changes
+        void shareCategory(const Category &category, const std::vector<std::string> &ids) {
+            const std::string &categoryId = category.id;
+            std::vector<int> members;
+            for (const auto &id: ids) {
+                auto it = byId.find(id);
+                if (it != byId.end()) {
+                    members.push_back(it->second);
+                }
+            }
+            if (members.empty()) {
+                return;
+            }
+            auto at = std::find_if(cats.begin(), cats.end(), [&categoryId](const Category &x) { return x.id == categoryId; });
+            if (at != cats.end()) {
+                cats.erase(at);
+            }
+            cats.insert(cats.begin(), category);
+            byCategory[categoryId] = std::move(members);
+            diag.categories = (int) cats.size();
+        }
+
         const std::vector<T> &items() const { return list; }
 
         size_t size() const { return list.size(); }

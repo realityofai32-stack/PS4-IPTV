@@ -21,6 +21,9 @@ namespace fs {
     // Reads a whole file, failing if it is larger than maxBytes.
     bool readFile(const std::string &path, std::string &out, size_t maxBytes, std::string *error = nullptr);
 
+    // the first `bytes` of a file (all of it when shorter): false when it cannot be opened or read
+    bool readHead(const std::string &path, std::string &out, size_t bytes);
+
     // Writes <path>.tmp, flushes it to disk, keeps the previous version as <path>.bak and renames
     // the new file into place. A crash leaves either the old or the new file, never a partial one.
     // A directory where the file belongs is never moved or removed: the write fails.

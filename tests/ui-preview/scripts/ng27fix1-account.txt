@@ -1,0 +1,45 @@
+# NG27-FIX1: Stremio as one source, from no source to playing (session.sh account): sign in with the phone (QR), the
+# sync, Home with the account's Continue Watching, the Library category, the account and add-on manager
+wait 4
+expect onboarding
+shot 01-onboarding
+press x 1
+wait 1.5
+press right 4
+wait 0.5
+shot 02-source-chooser
+press x 1
+wait 1
+expect menu
+shot 03-sign-in-choices
+press x 1
+wait 3
+expect stremio-link
+shot 04-phone-sign-in-qr
+wait 14
+shot 05-after-sign-in
+wait 6
+shot 06-home
+# Movies: the account's library is the first category
+press up 1
+press right 2
+press x 1
+wait 5
+shot 07-movies-library
+press o 1
+wait 1
+# the account and its add-ons
+open stremio
+wait 1.5
+expect stremio-manager
+shot 08-manager-account
+press down 4
+wait 0.5
+shot 09-manager-addon
+press down 2
+wait 0.5
+shot 10-manager-local-only
+press x 1
+wait 0.5
+shot 11-manager-toggle-refused
+quit

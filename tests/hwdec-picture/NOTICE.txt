@@ -1,0 +1,47 @@
+V7 standalone compute queue diagnostic
+
+GPL-3.0-only. See LICENSE.txt (the repository's LICENSE when building).
+
+videodec2_abi.h is an unmodified copy of asp11edgr/XCloud4's
+src/video/videodec2_abi.h, GPL-3.0-only, retrieved 2026-11-28.
+It attributes its native declarations to Backporter's OpenOrbis PR #213,
+commit 9b9e82a2ec4e8cd3c34a086ca82339032cf69da0.
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/videodec2_abi.h
+
+The native queue/memory sequence in main.c is adapted from XCloud4's
+src/video/h264_demo.c; its optional VideoOut control follows display.c
+(itself adapted from OpenOrbis samples/_common/graphics.cpp).
+These are GPL-3.0-only; this diagnostic adds persistent instrumentation,
+strict symbol checks and independent process/thread/graphics controls.
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/h264_demo.c
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/display.c
+
+No ps4-cast or stremio-ps4 implementation is incorporated.
+Optional Piglet control links the existing PacBrew SDL2 installation;
+its upstream notices remain applicable. Neither V7's rendering engine,
+mpv nor FFmpeg is linked into either diagnostic package.
+
+Picture diagnostic additions (HWDG00003):
+Native decoder setup, ring ownership and DeleteDecoder-before-queue-release
+sequence adapted from XCloud4 h264_demo.c (GPL-3.0-only), saved git blob
+cd58d6f08ece76ad902ae94460252bda9eaee1fd. Existing queue ABI is included
+unchanged from ../hwdec-standalone/videodec2_abi.h. runtime.inc derives only
+logging/module/direct-memory helpers from standalone-1; no old source edited.
+
+picture_abi.h adapts OrbisVideodec2AvcPictureInfo from shadPS4's videodec2.h
+by replacing u8/u16/u32/u64 and adding a C typedef. Copyright 2024-2026 shadPS4
+Emulator Project, GPL-2.0-or-later, combined here under GPL-3.0-only.
+https://github.com/shadps4-emu/shadPS4/blob/main/src/core/libraries/videodec/videodec2.h
+Retrieved 2026-11-28; exact source snapshots/hashes in investigation evidence.
+This metadata layout source is an emulator, not proof of native decoding.
+Every field offset is compared against V7's existing 0x78-byte layout on host
+and PS4 builds; GetPictureInfo signature matches OpenOrbis PR #213.
+The 48-byte output ABI is retained from hardware-use XCloud4, rather than
+switching to the emulator's newer 56-byte output-info variant.
+
+small.h264 is extracted byte-for-byte from V7's existing SMALL fixture,
+originally generated locally using FFmpeg/libx264 and smptebars. small.yuv
+was independently re-decoded using host FFmpeg for exact byte comparison.
+No FFmpeg or x264 library is linked into the diagnostic application.
+Only 640x368 is executable in this checkpoint. 1080p requires physical success
+and a later isolated checkpoint; no V7 playback/integration change is included.

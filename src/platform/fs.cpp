@@ -137,6 +137,23 @@ namespace fs {
         return true;
     }
 
+    bool readHead(const std::string &path, std::string &out, size_t bytes) {
+        out.clear();
+        if (isDir(path)) {
+            return false;
+        }
+        FILE *f = fopen(path.c_str(), "rb");
+        if (f == nullptr) {
+            return false;
+        }
+        out.resize(bytes);
+        size_t n = bytes ? fread(&out[0], 1, bytes, f) : 0;
+        bool ok = !ferror(f);
+        fclose(f);
+        out.resize(n);
+        return ok;
+    }
+
     bool readFile(const std::string &path, std::string &out, size_t maxBytes, std::string *error) {
         out.clear();
         if (isDir(path)) {

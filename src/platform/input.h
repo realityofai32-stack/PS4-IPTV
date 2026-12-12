@@ -22,6 +22,7 @@ enum class PadButton {
     L2,
     R2,
     Options,
+    R3,         // NG16-FIX1: the right stick pressed (Continue Watching: Details)
     Count
 };
 

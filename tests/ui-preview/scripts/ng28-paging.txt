@@ -1,0 +1,29 @@
+# NG28: a large add-on catalog (mock_source.py /p: 600 films in pages of 50, WebP posters, every ninth failing once).
+# Movies opens with its first page; moving down loads the next page before the end is reached; Options > Refresh
+# keeps the place and asks again for posters that failed. session.sh paged; the mock's server.log lists the pages and
+# posters asked for.
+wait 7
+press up 1
+press right 2
+press x 1
+wait 6
+shot movies-first-page
+press x 1
+wait 1
+press down 6
+wait 4
+shot movies-scrolled
+press down 4
+wait 5
+shot movies-second-page
+press down 10
+wait 5
+shot movies-later-pages
+press options 1
+wait 1
+shot options-refresh
+press down 1
+press x 1
+wait 6
+shot after-refresh
+quit

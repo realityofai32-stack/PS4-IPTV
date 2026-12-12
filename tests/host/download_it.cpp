@@ -18,6 +18,7 @@
 #include <curl/curl.h>
 
 #include "check.h"
+#include "../../src/downloads/season_plan.h"
 #include "../../src/core/json.h"
 #include "../../src/downloads/curl_transport.h"
 #include "../../src/downloads/download_manager.h"
@@ -300,6 +301,72 @@ TEST(it_body_without_length) {
     CHECK(it.state == State::Completed);
     CHECK_EQ(it.downloadedBytes, (int64_t) 654321);
     CHECK(fileMatches(t.finalPath("654321"), 654321));
+}
+
+// A whole season over real HTTP: an episode the provider no longer has fails by itself, the others complete; asking
+// for the season again only retries that one; a restart in the middle and a video playing lose nothing.
+TEST(it_season_with_a_failing_episode) {
+    It t("it_season", "plain");
+    t.mgr->load(true, nullptr);
+    std::vector<Item> eps;
+    std::vector<std::string> ids;
+    for (const char *id: {"200001", "gone", "300001", "900001"}) {
+        Item it = It::movie(id);
+        it.kind = Kind::Episode;
+        it.seriesId = "s1";
+        it.season = 1;
+        it.episode = (int) eps.size() + 1;
+        eps.push_back(it);
+        ids.push_back(id);
+    }
+    eps.push_back(eps[0]);   // listed twice by the provider
+    auto status = [&] { return seasonStatus(t.mgr->items(), t.mgr->live(), "p1", ids); };
+    CHECK_EQ(queueSeason(*t.mgr, eps).added, 4);
+    CHECK(t.mgr->step());   // episode 1
+    CHECK(t.mgr->step());   // episode 2 is gone
+    SeasonStatus s = status();
+    CHECK(s.completed == 1 && s.failed == 1 && s.running == 2 && s.missing == 0);
+    Item failed;
+    CHECK(t.mgr->get(makeKey("p1", Kind::Episode, "gone"), failed) && failed.problem == Problem::HttpNotFound);
+
+    // the app restarts with two episodes left; a video plays: nothing starts until it ends
+    t.make("plain");
+    CHECK(t.mgr->load(true, nullptr));
+    s = status();
+    CHECK(s.completed == 1 && s.failed == 1 && s.running == 2);
+    t.mgr->setPlaybackActive(true);
+    CHECK(!t.mgr->step() && status().running == 2);
+    t.mgr->setPlaybackActive(false);
+    // an episode stopped in the middle by a video goes on afterwards, from where it was
+    httpGet("/_reset");
+    CHECK(t.mgr->step());   // episode 3
+    std::thread video([&] {
+        const double until = monotonic() + 10;
+        while (monotonic() < until && t.mgr->live().bytes < 100000) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        t.mgr->setPlaybackActive(true);
+    });
+    t.mgr->step();          // episode 4: interrupted, or complete when the transfer was faster than the video
+    video.join();
+    CHECK(status().completed + status().running == 3);
+    t.mgr->setPlaybackActive(false);
+    t.drain();
+    s = status();
+    CHECK(s.completed == 3 && s.failed == 1 && s.running == 0 && s.canQueue());
+    Item done;
+    CHECK(t.mgr->get(makeKey("p1", Kind::Episode, "900001"), done) && fileMatches(t.mgr->completedPath(done), 900001));
+
+    // the season again: only the failed one is tried, nothing twice
+    SeasonQueued q = queueSeason(*t.mgr, eps);
+    CHECK(q.added == 0 && q.resumed == 1);
+    t.drain();
+    s = status();
+    CHECK(s.completed == 3 && s.failed == 1 && t.mgr->items().size() == 4);
+    // cancelling what is unfinished keeps every finished episode
+    DownloadManager::Batch b = t.mgr->cancelAll(s.unfinished);
+    CHECK(b.changed == 1 && b.completed == 0);
+    CHECK(status().completed == 3 && status().missing == 1 && fs::exists(t.mgr->completedPath(done)));
 }
 
 TEST(it_unreachable_server_waits_for_network) {

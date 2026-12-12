@@ -112,9 +112,9 @@ namespace {
 }
 
 TEST(home_rail_more_indicator) {
-    CHECK(layout::home::CARDS_VISIBLE == 3);
+    CHECK(layout::home::CARDS_VISIBLE == 2);   // design-references/home.webp: two wide cards per rail
     // fits completely: never shown
-    for (int n = 0; n <= 3; n++) {
+    for (int n = 0; n <= 2; n++) {
         RailSim r{n};
         r.refresh();
         CHECK(!r.more());
@@ -128,30 +128,29 @@ TEST(home_rail_more_indicator) {
     CHECK(r.more());
     for (int i = 0; i < 9; i++) {
         r.move(1);
-        CHECK(r.more() == (r.first + 3 < 10));
+        CHECK(r.more() == (r.first + 2 < 10));
     }
-    CHECK(r.index == 9 && r.first == 7 && !r.more());   // the end reached: hidden
+    CHECK(r.index == 9 && r.first == 8 && !r.more());   // the end reached: hidden
     r.move(-1);
+    CHECK(!r.more());                                    // still the last two on screen
     r.move(-1);
-    CHECK(!r.more());                                    // still the last three on screen
-    r.move(-1);
-    CHECK(r.first == 6 && r.more());                     // scrolled back: shown again
-    // removals: four items, at the last one -> after removing it three fit: hidden
-    RailSim rm{4};
+    CHECK(r.first == 7 && r.more());                     // scrolled back: shown again
+    // removals: three items, at the last one -> after removing it two fit: hidden
+    RailSim rm{3};
     rm.refresh();
     CHECK(rm.more());
-    rm.move(3);
+    rm.move(2);
     CHECK(rm.first == 1 && !rm.more());
     rm.remove();
-    CHECK(rm.count == 3 && rm.first == 0 && !rm.more());
+    CHECK(rm.count == 2 && rm.first == 0 && !rm.more());
     // removing from the front of a long rail keeps it shown while more remain, hides it when they fit
-    RailSim front{6};
+    RailSim front{5};
     front.refresh();
     front.remove();
     CHECK(front.more());
     front.remove();
     front.remove();
-    CHECK(front.count == 3 && !front.more());
+    CHECK(front.count == 2 && !front.more());
     // edge values
     CHECK(!scroll::moreAfter(0, 3, 3) && scroll::moreAfter(0, 3, 4) && !scroll::moreAfter(1, 3, 4));
     CHECK(!scroll::moreAfter(0, 0, 10) && scroll::moreAfter(-2, 3, 4));

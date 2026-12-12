@@ -1,0 +1,14 @@
+# an add-on film (HLS) with one segment that the server does not have: it must go on without a new connection
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 30
+shot gap
+quit

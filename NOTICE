@@ -8,8 +8,17 @@ option) any later version. See LICENSE.
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
 implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
+EDITIONS: V7 Player Lite (free) and V7 Player Premium (paid) are built from this same source code
+(docs/ng25/EDITIONS.md). Both are licensed under the GPL as above: whoever receives either package may get its
+complete Corresponding Source at no charge (SOURCE.txt in every package; scripts/make-source-bundle.sh), and may
+copy, change and share it under the GPL's terms.
+
 V7 Player does not provide, host or link to any content: no channels, movies, series, accounts or playlists.
-It is a client for Xtream Codes compatible services, M3U / M3U8 playlists and Stalker / MAG portals the user is entitled to access. The offline download
+It is a client for Xtream Codes compatible services, M3U / M3U8 playlists, Stalker / MAG portals, Jellyfin / Emby
+servers and Stremio add-ons the user is entitled to access. It does not search for, list or index torrents: a torrent
+plays or downloads only when an add-on the user installed offers it, after the user has accepted the peer-to-peer
+notice (the console's IP address is visible to peers; uploading stops with playback unless the user turns on Keep
+sharing). Users must only play, download and share what they have the right to. The offline download
 feature stores the service's original files on the console and is intended only for services and content
 where the user has permission to store content locally; it does not remove DRM, decrypt content or
 circumvent any access control.
@@ -26,19 +35,88 @@ pPlay                       Copyright (C) Cpasjuste                      GPL-3.0
 
 libcross2d                  Copyright (C) Cpasjuste                      GPL-3.0
   https://github.com/Cpasjuste/libcross2d (as pinned by pPlay)
-  Includes stb_image 2.23 / stb_image_write 1.13 (Sean Barrett, public domain or MIT), which V7 Player
-  also uses to decode channel logos.
+  Includes stb_image 2.23 / stb_image_write 1.13 (Sean Barrett, public domain or MIT). Since 1.0.0 the build
+  compiles libcross2d against stb_image 2.34 from third_party/stb instead (public domain or MIT; one upstream change
+  reverted, third_party/stb/README.V7.txt), which V7 Player also uses to decode posters and channel logos.
+
+Experimental hardware decoding (HWDEC builds: scripts/build-ps4iptv.sh --hwdec), src/player/hwdec/:
+
+XCloud4                     XCloud4 contributors                         GPL-3.0-only
+  src/player/hwdec/videodec2_abi.h adapts the libSceVideodec2 ABI types of XCloud4 src/video/videodec2_abi.h
+  (https://github.com/asp11edgr/XCloud4), which adapts OpenOrbis PR #213 (Backporter, commit
+  9b9e82a2ec4e8cd3c34a086ca82339032cf69da0, GPL-3.0); the decoder bring-up order follows XCloud4 src/video/live_h264.c.
+shadPS4                     Copyright 2024-2026 shadPS4 Emulator Project GPL-2.0-or-later
+  The AVC picture information layout and the function signatures in videodec2_abi.h follow shadPS4
+  src/core/libraries/videodec/videodec2.h (https://github.com/shadps4-emu/shadPS4). The numbers of the 8 channel sound
+  formats that src/platform/audio_probe.cpp tries are those of its src/core/libraries/audio/audioout.h (no code).
+  The FFmpeg decoder wrapper scripts/ffmpeg-hwdec/ps4dec.c (h264_ps4) is this project's own code, added to FFmpeg 5.0
+  by scripts/build-ffmpeg-tls.sh --hwdec (the resulting FFmpeg build is GPL-3.0, as V7 Player).
+V7 Player's video filter scripts/ffmpeg-filters/vf_v7video.c ("v7video") and its processing code src/player/enhance/ are
+  this project's own code, GPL-3.0-or-later. scripts/build-ffmpeg-tls.sh adds the filter to both FFmpeg builds, so both
+  are GPL-3.0-or-later as a whole; FFmpeg's own code keeps its LGPL license. The motion search, the interpolation and
+  the filters contain no third-party code (FFmpeg's minterpolate was only compared with on the PC, as a program).
+Drawing interpolated pictures on the GPU (setting "Motion smoothing on the GPU"), src/player/gpu/: this project's own
+  code. paint.cl and painter.* are GPL-3.0-or-later; pm4.h (shared with the GPU lab in tests/gpu-lab) is GPL-3.0-only.
+  How to run compute work on the PS4's GPU (packets, registers, memory types, caches, instructions that do not work)
+  was learned from garlic-llm, commit ce3c1497d35db882dae2e86b4fca6fbddc6b2482, GPL-3.0
+  (https://github.com/leonardo-alegria/garlic-llm). No code was taken from it. Register and packet numbers were
+  compared with Mesa's sid.h and amdgfxregs.h (MIT); no code was taken from Mesa.
+Colour mapping on the GPU (NG20-FIX1), src/player/colour/ and scripts/ffmpeg-filters/vf_v7colour.c ("v7colour"): this
+  project's own code, GPL-3.0-or-later, added to FFmpeg by scripts/build-ffmpeg-tls.sh like v7video. colour.cl
+  reimplements, as tables and in its own code, the steps of mpv 0.34.1's colour mapping (video/out/gpu/video.c and
+  video_shaders.c, LGPL-2.1-or-later: linearization, the HLG OOTF, BT.2390 tone mapping with desaturation, gamut
+  mapping) and uses the published constants of ITU-R BT.2100 / BT.2390 / SMPTE ST 2084; no mpv source is copied. Since
+  NG28 it also halves pictures larger than 1920x1088 (4K) on the way (colourFit, its own code).
+
+BitTorrent engine (NG27), built from source by scripts/build-libtorrent.sh with the PS4 changes in
+scripts/libtorrent-ps4/ (libtorrent-2.0.16-ps4.patch, ps4_net_compat.h):
+
+libtorrent-rasterbar 2.0.16 Arvid Norberg and contributors              BSD-3-Clause (+ the licences of its bundled
+  https://github.com/arvidn/libtorrent (release v2.0.16)                 parts: puff zlib-style, ed25519 zlib, SHA
+                                                                         public domain ...; full text at the end)
+Boost 1.86.0 (headers: Asio, System, Multiprecision, Pool, CRC ...)       Boost Software License 1.0
+  https://www.boost.org
+
+Stremio sign-in by phone (NG27-FIX1): the QR code is drawn by the console itself, no service is asked to make it:
+
+QR Code generator 1.8.0     Project Nayuki                               MIT
+  https://www.nayuki.io/page/qr-code-generator-library (C++ version, unchanged; full text at the end)
+  third_party/qrcodegen/
+
+WebP posters (NG28): Stremio add-ons serve posters as WebP; they are decoded on the console:
+
+libwebp 1.6.0 (decoder)     Google Inc. and the WebM project authors     BSD-3-Clause (+ patent grant)
+  https://chromium.googlesource.com/webm/libwebp (release tarball, unchanged: only the files of upstream's
+  "webpdecoder" library, third_party/libwebp/README.V7; full text and PATENTS at the end)
+  third_party/libwebp/
 
 Linked from PacBrew PS4 portlibs (https://github.com/PacBrew/pacbrew-packages):
 
 mpv 0.34.1 + PS4 patch      mpv developers, Cpasjuste                    GPL-2.0-or-later (built as GPL)
+  V7 Player replaces four objects of PacBrew's libmpv.a, each compiled from the mpv 0.34.1 source:
+  sub/sd_lavc.c with scripts/mpv-ps4/sd_lavc-layers.patch (NG19: picture subtitles handed to the renderer as
+  text-style layers, src/player/subtitle_layers.cpp), common/msg.c as mpv ships it (NG20: without PacBrew's
+  msg-pacbrew.patch, so messages reach the client), sub/sd_ass.c with scripts/mpv-ps4/sd_ass-v7.patch (NG22: lines
+  with no time on screen, Windows code pages) and demux/demux.c with scripts/mpv-ps4/demux-v7.patch (NG23: subtitle
+  packets as keyframes). scripts/mpv-ps4/build-libmpv-v7.sh checks that every other member is PacBrew's byte for
+  byte; the patches and the script are the corresponding source.
 FFmpeg 5.0                  FFmpeg developers                            LGPL-3.0-or-later
   Rebuilt from the PacBrew recipe with the https / tls protocols over Mbed TLS (scripts/build-ffmpeg-tls.sh,
   --enable-version3 as FFmpeg requires for Mbed TLS); otherwise the same configuration as the PacBrew package.
+  Source changes applied by that script (scripts/ffmpeg-patches/): the HLS fMP4 seek fixes (hls-fmp4-seek.sh) and,
+  since NG19, subtitles-ng19.sh: the DVB 8-bit pixel string end (backport of FFmpeg commit d5f7a428, with a bounds
+  check), SubViewer cue positions (each line kept its own position) and Blu-ray .sup display sets read as one
+  packet (as Matroska carries them); since 1.0.0, tls-mbedtls-numeric-host.sh: the HTTPS certificate host check
+  also for hosts written as an IP address (backport of FFmpeg commit 57a2e704, libavformat/tls_mbedtls.c).
+  Also since 1.0.0, cve-backports-5.0.sh: twelve upstream security fixes, unchanged (scripts/ffmpeg-patches/cve-5.0/),
+  and hevc-speed-5.0.sh (build-ffmpeg-tls.sh --hevc-speed): two upstream speed-ups of the HEVC decoder, backported
+  (FFmpeg commits 4ff36f83 and 05c6ee22, libavcodec/hevc_cabac.c and hevc_filter.c; scripts/ffmpeg-patches/hevc-speed-5.0/).
 SDL 2.0.18 PS4 port         Sam Lantinga, PacBrew                         zlib
 libass 0.14.0               libass developers                            ISC
 FreeType 2.10.1             The FreeType Project                         FreeType License (FTL)
 GNU FriBidi 1.0.4           FriBidi developers                           LGPL-2.1-or-later
+  Since 1.0.0 these three are rebuilt from their release archives with PacBrew's recipe flags and four security
+  fixes (scripts/build-media-libs-patched.sh; the patches are in scripts/media-libs-patches/).
 libpng 1.6.37               libpng authors                               libpng license
 zlib 1.3.1                  Jean-loup Gailly, Mark Adler                 zlib
 bzip2 1.0.6                 Julian Seward                                bzip2 license (BSD-style)
@@ -65,6 +143,8 @@ Droid Sans Fallback         The Android Open Source Project              Apache-
 V7 Subtitles (subtitle font) Inter SemiBold + DejaVu Sans Arabic/Hebrew  SIL Open Font License 1.1
   third_party/fonts-subtitles/README.md, LICENSE-OFL.txt, LICENSE-DejaVu.txt (generated by
   scripts/make-subtitle-font.py)
+Instrument Serif            The Instrument Serif Project Authors         SIL Open Font License 1.1
+  third_party/instrument-serif/OFL.txt (subtitle style "Serif")
 Mozilla CA certificate bundle (curl.se/ca/cacert.pem)                    MPL-2.0
 
 The PS4 system modules sce_module/libc.prx and sce_module/libSceFios2.prx and sce_sys/about/right.sprx are
@@ -77,3 +157,276 @@ OpenOrbis create-fself / create-gp4, LibOrbisPkg PkgTool.Core (LGPL-3.0).
 Test tools (not distributed): Microsoft Visual C++ Build Tools (host unit tests), Python 3 standard library
 (download integration test server, scripts/download-test-server.py), libcurl 7.80.0 built from the official
 source for the host integration test (scripts/setup-host-curl.ps1, curl license).
+
+----------------------------------------------------------------------------------------------------------
+libtorrent-rasterbar 2.0.16: LICENSE (verbatim, from the release tarball)
+----------------------------------------------------------------------------------------------------------
+
+Copyright (c) 2003-2020, Arvid Norberg
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution.
+    * Neither the name of the author nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+
+puff.c
+Copyright (C) 2002, 2003 Mark Adler
+For conditions of distribution and use, see copyright notice in puff.h
+version 1.7, 3 Mar 2003
+
+puff.c is a simple inflate written to be an unambiguous way to specify the
+deflate format.  It is not written for speed but rather simplicity.  As a
+side benefit, this code might actually be useful when small code is more
+important than speed, such as bootstrap applications.  For typical deflate
+data, zlib's inflate() is about four times as fast as puff().  zlib's
+inflate compiles to around 20K on my machine, whereas puff.c compiles to
+around 4K on my machine (a PowerPC using GNU cc).  If the faster decode()
+function here is used, then puff() is only twice as slow as zlib's
+inflate().
+
+All dynamically allocated memory comes from the stack.  The stack required
+is less than 2K bytes.  This code is compatible with 16-bit int's and
+assumes that long's are at least 32 bits.  puff.c uses the short data type,
+assumed to be 16 bits, for arrays in order to conserve memory.  The code
+works whether integers are stored big endian or little endian.
+
+In the comments below are "Format notes" that describe the inflate process
+and document some of the less obvious aspects of the format.  This source
+code is meant to supplement RFC 1951, which formally describes the deflate
+format:
+
+   http://www.zlib.org/rfc-deflate.html
+
+------------------------------------------------------------------------------
+
+bindings/python/src/
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+ed25519 implementation based on:
+
+Copyright (c) 2015 Orson Peters <orsonpeters@gmail.com>
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the
+authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial
+applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the
+   original software. If you use this software in a product, an acknowledgment in the product
+   documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as
+   being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+------------------------------------------------------------------------------
+
+src/sha1.cpp include/libtorrent/sha1.hpp
+
+SHA-1 in C
+By Steve Reid <sreid@sea-to-sky.net>
+100% Public Domain
+
+------------------------------------------------------------------------------
+
+include/libtorrent/_aux/route.h
+
+ * Copyright (c) 2000-2008 Apple Inc. All rights reserved.
+ *
+ * @APPLE_OSREFERENCE_LICENSE_HEADER_START@
+ * 
+ * This file contains Original Code and/or Modifications of Original Code
+ * as defined in and that are subject to the Apple Public Source License
+ * Version 2.0 (the 'License'). You may not use this file except in
+ * compliance with the License. The rights granted to you under the License
+ * may not be used to create, or enable the creation or redistribution of,
+ * unlawful or unlicensed copies of an Apple operating system, or to
+ * circumvent, violate, or enable the circumvention or violation of, any
+ * terms of an Apple operating system software license agreement.
+ * 
+ * Please obtain a copy of the License at
+ * http://www.opensource.apple.com/apsl/ and read it before using this file.
+ * 
+ * The Original Code and all software distributed under the License are
+ * distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER
+ * EXPRESS OR IMPLIED, AND APPLE HEREBY DISCLAIMS ALL SUCH WARRANTIES,
+ * INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.
+ * Please see the License for the specific language governing rights and
+ * limitations under the License.
+ * 
+ * Copyright (c) 1980, 1986, 1993
+ *	The Regents of the University of California.  All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. All advertising materials mentioning features or use of this software
+ *    must display the following acknowledgement:
+ *	This product includes software developed by the University of
+ *	California, Berkeley and its contributors.
+ * 4. Neither the name of the University nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ *
+ *	@(#)route.h	8.3 (Berkeley) 4/19/94
+ * $FreeBSD: src/sys/net/route.h,v 1.36.2.1 2000/08/16 06:14:23 jayanth Exp $
+
+------------------------------------------------------------------------------
+
+src/sha256.cpp
+
+SHA-256. Adapted from LibTomCrypt. This code is Public Domain
+
+----------------------------------------------------------------------------------------------------------
+QR Code generator library 1.8.0 (third_party/qrcodegen/LICENSE)
+----------------------------------------------------------------------------------------------------------
+
+License
+-------
+
+Copyright © 2022 Project Nayuki. (MIT License)  
+[https://www.nayuki.io/page/qr-code-generator-library](https://www.nayuki.io/page/qr-code-generator-library)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+* The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+* The Software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.
+
+----------------------------------------------------------------------------------------------------------
+libwebp 1.6.0 (third_party/libwebp/COPYING and PATENTS)
+----------------------------------------------------------------------------------------------------------
+
+Copyright (c) 2010, Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Additional IP Rights Grant (Patents)
+------------------------------------
+
+"These implementations" means the copyrightable works that implement the WebM
+codecs distributed by Google as part of the WebM Project.
+
+Google hereby grants to you a perpetual, worldwide, non-exclusive, no-charge,
+royalty-free, irrevocable (except as stated in this section) patent license to
+make, have made, use, offer to sell, sell, import, transfer, and otherwise
+run, modify and propagate the contents of these implementations of WebM, where
+such license applies only to those patent claims, both currently owned by
+Google and acquired in the future, licensable by Google that are necessarily
+infringed by these implementations of WebM. This grant does not include claims
+that would be infringed only as a consequence of further modification of these
+implementations. If you or your agent or exclusive licensee institute or order
+or agree to the institution of patent litigation or any other patent
+enforcement activity against any entity (including a cross-claim or
+counterclaim in a lawsuit) alleging that any of these implementations of WebM
+or any code incorporated within any of these implementations of WebM
+constitute direct or contributory patent infringement, or inducement of
+patent infringement, then any patent rights granted to you under this License
+for these implementations of WebM shall terminate as of the date such
+litigation is filed.

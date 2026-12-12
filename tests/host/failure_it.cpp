@@ -549,7 +549,7 @@ TEST(failure_it_addon_answers) {
     };
     auto resolve = [&](const iptv::Profile &p, const std::string &id) {
         return wait<sources::LinkOutcome>(jobs, [&](std::function<void(sources::LinkOutcome &)> cb) {
-            addons.resolve(p, false, id, [cb](const sources::LinkOutcome &o) {
+            addons.resolve(p, false, id, "", [cb](const sources::LinkOutcome &o) {
                 sources::LinkOutcome c = o;
                 cb(c);
             });
@@ -577,18 +577,27 @@ TEST(failure_it_addon_answers) {
     CHECK(meta && !meta->ok && clean(meta->message));
     auto broken = resolve(failing, "tt1000005");
     CHECK(broken && !broken->ok && clean(broken->message));
-    // only torrents / only YouTube: nothing V7 can play, said clearly (no torrent client, no YouTube scraping)
-    for (const char *v: {"addontorrent", "addonyt"}) {
-        iptv::Profile p = profile(v);
+    // only YouTube: nothing V7 can play, said clearly (no YouTube scraping)
+    {
+        iptv::Profile p = profile("addonyt");
         CHECK(signIn(p) && signIn(p)->result.status == iptv::AuthStatus::Ok);
         auto l = resolve(p, "tt1000005");
         CHECK(l && !l->ok && clean(l->message) && l->url.empty());
+    }
+    // NG27 (by design; NG26 had no torrent client and failed here): only torrents play through V7's own engine; the
+    // address is the torrent's canonical magnet link (file 1 as asked, no tracker), never a web address
+    {
+        iptv::Profile p = profile("addontorrent");
+        CHECK(signIn(p) && signIn(p)->result.status == iptv::AuthStatus::Ok);
+        auto l = resolve(p, "tt1000005");
+        CHECK(l && l->ok && l->options.size() == 2 && l->options[l->chosen].isTorrent());
+        CHECK(l && l->url.rfind("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", 0) == 0);
     }
     // several streams: the first direct address
     iptv::Profile multi = profile("addonmulti");
     CHECK(signIn(multi) && signIn(multi)->result.status == iptv::AuthStatus::Ok);
     auto picked = resolve(multi, "tt1000005");
-    CHECK(picked && picked->ok && picked->url.find("pick=first") != std::string::npos);
+    CHECK(picked && picked->ok && picked->url.find("pick=first") != std::string::npos);   // NG27: above its torrent
     // the add-on goes away mid-session: a message; the saved list still opens
     iptv::Profile p = profile("addon");
     CHECK(signIn(p) && signIn(p)->result.status == iptv::AuthStatus::Ok);
@@ -606,7 +615,7 @@ TEST(failure_it_addon_answers) {
     auto saved = wait<sources::MoviesOutcome>(jobs, [&](std::function<void(sources::MoviesOutcome &)> cb) {
         addons.loadMovies(p, dir, sources::Source::Cache, cb);
     });
-    CHECK(saved && saved->ok && saved->catalog && saved->catalog->size() == 237);
+    CHECK(saved && saved->ok && saved->catalog && saved->catalog->size() == 100);   // NG28: the first page was saved
     control("/_reset");
     jobs.stop();
 }

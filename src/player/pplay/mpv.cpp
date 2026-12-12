@@ -10,6 +10,13 @@
 #include <SDL_video.h>
 #include "mpv.h"
 #include "../../platform/log.h"
+#include "../../platform/termination.h"
+#include "../../torrent/mpv_bridge.h"
+#include "../stability.h"
+#ifdef PS4IPTV_HWDEC_VALIDATED
+#include "../hwdec/validated/client.h"
+#include "../hwdec/validated/runtime.h"
+#endif
 
 #ifdef __PS4__
 extern "C" int ps4_mpv_use_precompiled_shaders;
@@ -62,6 +69,16 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
     set_option(handle, "vd-lavc-threads", "6");
     set_option(handle, "video-sync", "audio");
 #endif
+#ifdef PS4IPTV_HWDEC_VALIDATED
+    set_option(handle, "hwdec", "no");
+    set_option(handle, "vd-lavc-dr", "no");
+    set_option(handle, "vd-lavc-software-fallback", "yes");
+    // Safe with the native decoder's rules: its lifecycle runs on the main thread, which serves it while it waits for
+    // any mpv call (hwdec/validated/client.cpp), whichever of mpv's threads asks.
+    for (const auto &o: stability::decoderQueueOptions()) {
+        set_option(handle, o.first.c_str(), o.second.c_str());
+    }
+#endif
     set_option(handle, "audio-channels", "stereo");
 #ifdef __PS4__
     set_option(handle, "ignore-path-in-watch-later-config", "yes");
@@ -95,6 +112,10 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
         handle = nullptr;
         return;
     }
+    // NG27: torrents play as "v7t://<id>" (torrent/mpv_bridge.h): read through the app's engine, no socket
+    if (initRender && !torrent::bridge::install(handle)) {
+        LOG_W("mpv", "the torrent protocol could not be registered: torrents cannot play");
+    }
 
     if (initRender) {
         mpv_opengl_init_params gl_init_params{get_proc_address_mpv,
@@ -106,6 +127,7 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
                 {MPV_RENDER_PARAM_INVALID,            nullptr}
         };
 
+        exitflow::step(exitflow::Step::RenderCreate);
         res = mpv_render_context_create(&context, handle, params);
         if (res < 0) {
             LOG_E("mpv", "mpv_render_context_create failed: %d (%s)", res, mpv_error_string(res));
@@ -114,15 +136,26 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
             mpv_terminate_destroy(handle);
             handle = nullptr;
         }
+#ifdef PS4IPTV_HWDEC_VALIDATED
+        if (context) v7hw::registerRender(context);
+#endif
     }
 }
 
 Mpv::~Mpv() {
+#ifdef PS4IPTV_HWDEC_VALIDATED
+    if (handle && context) v7hw::quiesce(handle);
+    if (context) v7hw::unregisterRender(context);
+#endif
     if (context) {
+        exitflow::boundary(exitflow::Stage::FreeRender,true);
         mpv_render_context_free(context);
+        exitflow::boundary(exitflow::Stage::FreeRender,false);
     }
     if (handle) {
+        exitflow::boundary(exitflow::Stage::DestroyMpv,true);
         mpv_terminate_destroy(handle);
+        exitflow::boundary(exitflow::Stage::DestroyMpv,false);
     }
 }
 

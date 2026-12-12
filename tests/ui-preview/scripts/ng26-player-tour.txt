@@ -1,0 +1,51 @@
+wait 7
+press up 1
+press right 1
+press x 1
+wait 5
+press down 1
+press x 1
+wait 4
+press right 1
+press x 1
+wait 3
+press left 1
+press x 1
+wait 8
+press options 1
+wait 1
+shot menu
+press down 20
+press x 1
+wait 1
+press o 1
+wait 6
+shot info
+press options 1
+press down 1
+press x 1
+wait 1
+shot subs
+press down 20
+press x 1
+wait 1
+shot style
+press down 6
+wait 1
+shot style-b
+press o 1
+press o 1
+press down 1
+press x 1
+wait 1
+shot video
+press o 1
+press down 1
+press x 1
+wait 1
+shot enhance
+press o 1
+press o 1
+wait 6
+shot plain
+quit

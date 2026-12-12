@@ -1,0 +1,138 @@
+--- a/demux/demux.c
++++ b/demux/demux.c
+@@ -410,6 +410,9 @@
+     bool need_wakeup;       // call wakeup_cb on next reader_head state change
+     double force_read_until;// eager=false streams (subs): force read-ahead
+ 
++    // V7 (NG23): what a subtitle stream carried, logged when it closes
++    uint64_t v7_packets, v7_not_key, v7_returned;
++
+     // For demux_internal.dumper. Currently, this is used only temporarily
+     // during blocking dumping.
+     struct demux_packet *dump_pos;
+@@ -454,6 +457,7 @@
+ static void *demux_thread(void *pctx);
+ static void update_cache(struct demux_internal *in);
+ static void add_packet_locked(struct sh_stream *stream, demux_packet_t *dp);
++static void v7_log_sub_stream(struct demux_internal *in, struct demux_stream *ds);
+ static struct demux_packet *advance_reader_head(struct demux_stream *ds);
+ static bool queue_seek(struct demux_internal *in, double seek_pts, int flags,
+                        bool clear_back_state);
+@@ -1115,9 +1119,50 @@
+     demuxer->stream = NULL;
+ }
+ 
++// V7 (NG23): text subtitle streams are kept selected at the demuxer, so their packets are read along with the film
++// whichever track (if any) is shown. Choosing another language then finds its packets already read: before, every
++// subtitle selection made a refresh seek (initiate_refresh_seek(): every queue cleared, the last ~10 s read again from
++// the network) and the console's films stalled with an audio underrun at each language change. Text is small (a 2 h
++// SubRip track is about 100 KB); picture subtitles (sd_lavc.c's codecs) and closed captions are never kept. Set by the
++// player for each file before its tracks are chosen (mpv's on_preloaded hook): on for films, off for HLS and live TV.
++static atomic_int v7_keep_text_subs;
++
++void v7_sub_keep_text_streams(int on)
++{
++    atomic_store(&v7_keep_text_subs, on ? 1 : 0);
++}
++
++static bool v7_kept_text_sub(struct sh_stream *sh)
++{
++    if (!atomic_load(&v7_keep_text_subs) || sh->type != STREAM_SUB || sh->attached_picture || !sh->codec ||
++        !sh->codec->codec)
++        return false;
++    static const char *const not_text[] = {"dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "dvb_teletext",
++                                           "xsub", "arib_caption", "eia_608", NULL};
++    for (int n = 0; not_text[n]; n++) {
++        if (strcmp(sh->codec->codec, not_text[n]) == 0)
++            return false;
++    }
++    return true;
++}
++
++// V7 (NG23): a subtitle stream's packets: from the file (and how many of them the file did not mark keyframe), and
++// handed to the player. A track that shows nothing then says whether the file carried no text where it was read.
++static void v7_log_sub_stream(struct demux_internal *in, struct demux_stream *ds)
++{
++    if (ds->type != STREAM_SUB || !ds->selected)
++        return;
++    MP_INFO(in, "V7: subtitle stream %d: %llu packets from the file (%llu not marked keyframe there), "
++            "%llu handed to the player\n", ds->index, (unsigned long long)ds->v7_packets,
++            (unsigned long long)ds->v7_not_key, (unsigned long long)ds->v7_returned);
++    ds->v7_packets = ds->v7_not_key = ds->v7_returned = 0;
++}
++
+ static void demux_dealloc(struct demux_internal *in)
+ {
+     for (int n = 0; n < in->num_streams; n++)
++        v7_log_sub_stream(in, in->streams[n]->ds);
++    for (int n = 0; n < in->num_streams; n++)
+         talloc_free(in->streams[n]);
+     pthread_mutex_destroy(&in->lock);
+     pthread_cond_destroy(&in->wakeup);
+@@ -2016,6 +2061,15 @@
+     assert(dp->stream == stream->index);
+     assert(!dp->next);
+ 
++    // V7 (NG23, scripts/mpv-ps4/demux-v7.patch): every subtitle packet is a place to start from, as FFmpeg marks
++    // them all (libavformat is_intra_only()). mpv's own Matroska demuxer keeps the container's flag, so a SimpleBlock
++    // without the keyframe bit, or a BlockGroup with a ReferenceBlock, gave a subtitle packet that was no keyframe:
++    // after any seek served from the demuxer cache (find_seek_target() finds no keyframe, skip_to_keyframe) the track
++    // waited for a keyframe that never came, and showed nothing until a seek the cache could not serve.
++    bool v7_not_key = stream->type == STREAM_SUB && !dp->keyframe;
++    if (stream->type == STREAM_SUB)
++        dp->keyframe = true;
++
+     struct demux_internal *in = ds->in;
+ 
+     in->after_seek = false;
+@@ -2061,6 +2115,11 @@
+         return;
+     }
+ 
++    if (stream->type == STREAM_SUB) {
++        ds->v7_packets++;
++        ds->v7_not_key += v7_not_key;
++    }
++
+     record_packet(in, dp);
+ 
+     if (in->cache && in->opts->disk_cache) {
+@@ -2710,6 +2769,8 @@
+     pkt = read_packet_from_cache(in, pkt);
+     if (!pkt)
+         return 0;
++    if (ds->type == STREAM_SUB)
++        ds->v7_returned++;
+ 
+     if (in->back_demuxing) {
+         if (pkt->keyframe) {
+@@ -3960,9 +4021,29 @@
+     struct demux_stream *ds = stream->ds;
+     pthread_mutex_lock(&in->lock);
+     ref_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);
++    if (v7_kept_text_sub(stream)) {
++        if (ds->selected && selected) {
++            // chosen (again): its new decoder reads from ref_pts (10 s before the playing position, as the refresh
++            // seek would: reselect_demux_stream()), so the line on screen now is there. A decoder reads every packet
++            // it can at once: a track chosen before had read on ahead, and those lines went with its old decoder.
++            struct demux_packet *from = ds->queue->head;
++            while (from && ref_pts != MP_NOPTS_VALUE && from->pts != MP_NOPTS_VALUE && from->pts < ref_pts)
++                from = from->next;
++            ds->reader_head = from;
++            ds->skip_to_keyframe = false;
++            ds->eof = false;
++            MP_INFO(in, "V7: subtitle stream %d: chosen, read already (%llu packets, no refresh), from %.3f s\n",
++                    stream->index, (unsigned long long)ds->v7_packets,
++                    from && from->pts != MP_NOPTS_VALUE ? from->pts : -1.0);
++            wakeup_ds(ds);
++        }
++        selected = true;   // V7 (NG23): kept selected (above)
++    }
+     // don't flush buffers if stream is already selected / unselected
+     if (ds->selected != selected) {
+         MP_VERBOSE(in, "%sselect track %d\n", selected ? "" : "de", stream->index);
++        if (!selected)
++            v7_log_sub_stream(in, ds);
+         ds->selected = selected;
+         update_stream_selection_state(in, ds);
+         in->tracks_switched = true;

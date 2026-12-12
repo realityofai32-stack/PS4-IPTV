@@ -1,5 +1,5 @@
 // Home's L1 / R1 (keyboard: Shift+Tab / Tab, the centralized mapping): straight through the top navigation -
-// Home, Live TV, Movies, Series, Local Media, Search, Favorites, Downloads, Settings - from anywhere on Home
+// Home, Discover, Live TV, Movies, Series, Local Media, Search, Favorites, Downloads, Settings - from anywhere on Home
 // (host-testable). From the hero or a rail the focus goes up to the navigation: to the item before / after the one the
 // navigation last had (Home at first). The ends stop (no wrap). The D-pad is unchanged; L1 / R1 never scroll a rail.
 

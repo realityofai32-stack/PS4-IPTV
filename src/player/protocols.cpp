@@ -83,7 +83,8 @@ namespace protocols {
             return https ? Verdict::Ok : Verdict::HttpsUnavailable;
         }
         // unchanged since v0.1: what the FFmpeg build opens besides HTTPS (plain HTTP behaves exactly as before)
-        static const char *const SUPPORTED[] = {"http", "rtmp", "rtp", "udp", "tcp", "ftp", "file"};
+        // NG27: "v7t" = a torrent stream of the app's engine (torrent/mpv_bridge.h; only streams the app opened exist)
+        static const char *const SUPPORTED[] = {"http", "rtmp", "rtp", "udp", "tcp", "ftp", "file", "v7t"};
         for (const char *p: SUPPORTED) {
             if (s == p) {
                 return Verdict::Ok;

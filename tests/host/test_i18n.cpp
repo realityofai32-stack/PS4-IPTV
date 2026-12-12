@@ -16,6 +16,7 @@
 #include <sstream>
 
 #include "check.h"
+#include "../../src/app/console_test.h"
 #include "../../src/i18n/i18n.h"
 #include "../../src/player/display.h"
 
@@ -261,7 +262,8 @@ TEST(i18n_every_used_key_exists) {
                 }
                 // file names ("settings.json") are not keys
                 std::string ext = lit.substr(lit.rfind('.') + 1);
-                if (ext == "json" || ext == "h" || ext == "cpp" || ext == "txt" || ext == "ttf" || ext == "pem") {
+                if (ext == "json" || ext == "h" || ext == "cpp" || ext == "txt" || ext == "ttf" || ext == "pem"
+                    || ext == "cl") {
                     continue;
                 }
                 refs++;
@@ -300,6 +302,64 @@ TEST(i18n_every_used_key_exists) {
     CHECK(files > 50);
     CHECK(refs > 400);
     CHECK_EQ(missing, 0);
+}
+
+// The console test's page puts its keys together ("ctest." + step, "ctest.state." + state): the check above cannot
+// see them. Every step of the page's own list and every state must have a text in both languages.
+TEST(i18n_console_test_has_every_step_and_state) {
+    std::string src = sourceDir();
+    if (src.empty()) {
+        std::printf("  (skipped: PS4IPTV_SOURCE_DIR not set)\n");
+        return;
+    }
+    const std::string text = readAll(std::filesystem::path(src) / "screens" / "console_test_screen.cpp");
+    const size_t begin = text.find("i18n-exempt-begin: ids"), end = text.find("i18n-exempt-end", begin);
+    CHECK(begin != std::string::npos && end != std::string::npos);
+    std::vector<std::string> keys;
+    const std::regex step("\\{\"([a-z0-9-]+)\"");
+    const std::string list = text.substr(begin, end - begin);
+    for (auto it = std::sregex_iterator(list.begin(), list.end(), step); it != std::sregex_iterator(); ++it) {
+        keys.push_back("ctest." + (*it)[1].str());
+    }
+    // NG15: 12 Quick steps (with the 60 fps reference), 31 more in Full, 10 endurance steps (Double, the ladder's and
+    // the decoder trial's steps are gone); NG17: 9 more Quick steps (4 files before/after, ng17-quality); NG17-FIX1: 4
+    // more (water and neon natively and with NG17's GPU scheduling); NG17-FIX2: 4 more (the start of water, neon and
+    // live with NG17-FIX1's checks during the video, the flashes with NG17-FIX1's cut rules); NG17-FIX3: 2 capture
+    // steps in Full (72 = the screen's 4 columns of 18); NG18: the filter speed became gpu-restore, 6 more (the dark
+    // film off and restored, the film, live and 60 FPS restored, a capture): 78 in 4 columns of 20; NG18-FIX1: 3 more
+    // (restoration with 60 FPS on demanding water, clean water with 60 FPS, the dark film's capture without
+    // restoration): 81 in 4 columns of 21; NG18-FIX2: 3 captures (the flashes without and with restoration, the
+    // neon lights): 84, the 4 columns of 21 full; NG18-FIX5: 2 captures with their made pictures' sources (the
+    // sustained gunfire, the football pitch with the live rules): 86 in 4 columns of 22; NG19: 8 (5 subtitle steps,
+    // 1080i, 4:4:4, AV1): 94 in 4 columns of 24; NG20: 6 colour steps: 100 in 4 columns of 25; NG20-FIX1: 3 colour
+    // captures (HLG, HDR10, Display P3): 103 in 4 columns of 26; NG20-FIX2: P3 without smoothing: 104, all rows full;
+    // NG21: 9 sound steps (AC-3, E-AC-3, AAC, DTS, TrueHD, FLAC 7.1, Opus, MP2, stereo with delay): 113, a fifth column;
+    // NG22: 3 subtitle steps (no time on screen, Windows-1254, turned on while playing): 116; NG23: subtitles not
+    // marked keyframe after a seek back: 117; NG26-FIX2: 20 (the 50 FPS target on films, PAL and NTSC rates and live,
+    // five sources that need nothing made, restoration, P3, subtitles and a capture at 50 FPS, subtitles turned on and
+    // off, switched, sought with restoration and 60 FPS, a 50 FPS endurance step): 137 in 5 columns of 28; the 4K
+    // candidate: 9 (4K decoding speed; 4K films without processing, two of them also with NG28FIX1R's frame dropping,
+    // DCI, HLG 50, with restoration and with 60 FPS): 146 in 6 columns of 28
+    CHECK_EQ(keys.size(), (size_t) 146);
+    // NG26-FIX2: the current product's verdict ("ctest.verdict." + consoletest::verdictName)
+    for (consoletest::Verdict v: {consoletest::Verdict::Passed, consoletest::Verdict::PassedWithWarnings,
+                                  consoletest::Verdict::Failed, consoletest::Verdict::Incomplete}) {
+        keys.push_back(std::string("ctest.verdict.") + consoletest::verdictName(v));
+    }
+    for (consoletest::State s: {consoletest::State::Waiting, consoletest::State::Running, consoletest::State::Passed,
+                                consoletest::State::Failed, consoletest::State::Crashed, consoletest::State::Skipped,
+                                consoletest::State::Interrupted, consoletest::State::TimedOut,
+                                consoletest::State::Warning, consoletest::State::Unsupported}) {
+        keys.push_back(std::string("ctest.state.") + consoletest::stateName(s));
+    }
+    for (const std::string &key: keys) {
+        for (Language l: {Language::English, Language::Turkish}) {
+            if (i18n::lookup(l, key).empty()) {
+                std::printf("  %s: no text for %s\n", i18n::code(l), key.c_str());
+                CHECK(false);
+            }
+        }
+    }
 }
 
 TEST(i18n_screens_do_not_hardcode_text) {

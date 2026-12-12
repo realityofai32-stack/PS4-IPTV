@@ -8,7 +8,7 @@
 set -euo pipefail
 export LC_ALL=C
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUT="$REPO/build/network-tests"
+OUT="${V7_TEST_OUT:-$REPO/build/network-tests}"
 mkdir -p "$OUT"
 inc="$OUT/curl-include"
 mkdir -p "$inc"

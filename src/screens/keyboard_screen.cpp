@@ -199,24 +199,37 @@ namespace {
             msg->setMaxWidth(w - 120);
             msg->setMaxLines(8);
             float msgH = message.empty() ? 0 : msg->height();
-            float h = 120 + msgH + 40 + 76 + 56;
+            const float bh = layout::home::BUTTON_H;
+            float h = 120 + msgH + 40 + bh + 56;
             auto *panel = ui::box(this, FloatRect((theme::SCREEN_W - w) / 2, (theme::SCREEN_H - h) / 2, w, h),
                                   theme::card(), theme::RADIUS_LARGE);
             ui::label(panel, title, theme::HEADING, 60, 48, ui::Weight::SemiBold);
             msg->setPosition(60, 112);
             panel->add(msg);
-            float bw = 260;
-            float total = (float) buttons.size() * bw + (float) (buttons.size() - 1) * 24;
-            float x = w - 60 - total;
+            const float gap = layout::detail::BUTTON_GAP;
+            const float room = (w - 120 - gap * (float) (buttons.size() - 1)) / (float) buttons.size();
+            float total = gap * (float) (buttons.size() - 1);
             for (size_t i = 0; i < buttons.size(); i++) {
                 // the confirming button of a destructive dialog is red, never the accent; focus starts on the
                 // first (safe) button
-                auto *b = new ui::Button(buttons[i], FloatRect(x, h - 56 - 76, bw, 76));
+                auto *b = new ui::Button(buttons[i], FloatRect(0, h - 56 - bh, room, bh));
                 b->setDanger(destructive && i == buttons.size() - 1);
+                total += b->fitWidth(std::min(room, 180.0f), room);
                 panel->add(b);
                 btns.push_back(b);
-                x += bw + 24;
             }
+            float x = w - 60 - total;
+            for (auto *b: btns) {
+                b->setPosition(x, h - 56 - bh);
+                x += b->getSize().x + gap;
+            }
+            // the hints belong to the dialog: a band hides the hints of the screen below (both were drawn at once).
+            // NG17-FIX3: in the background colour as the dialog's dimming shows it, never the undimmed background
+            // (that drew a lighter block across the bottom of the dimmed screen)
+            const c2d::Color bg = theme::background(), dim = theme::scrim();
+            const auto under = [&](uint8_t c) { return (uint8_t) ((c * (255 - dim.a) + dim.r * dim.a + 127) / 255); };
+            ui::box(this, FloatRect(0, layout::BOTTOM_SOLID_Y, theme::SCREEN_W, theme::SCREEN_H - layout::BOTTOM_SOLID_Y),
+                    c2d::Color(under(bg.r), under(bg.g), under(bg.b), 255), 0);
             screens::hintBar(this, {{A::Confirm, tr("common.select")}, {A::Back, tr("common.back")}});
             refresh();
         }

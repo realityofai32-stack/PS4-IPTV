@@ -38,7 +38,9 @@ Shows/<id>/Episodes and POST Sessions/Playing[/Progress|/Stopped] (bodies logged
 information and the sign-in needs the token. /jfmoved/System/Info/Public redirects to /jf/... (the server moved).
 A Stremio add-on (add-on test): /addon/manifest.json with a movie catalog of 237 titles in pages of 100 ("skip"), a
 series catalog that ignores "skip" (the same page again), metas, and streams (a torrent, then a direct address on
-this server); /addoncfg/manifest.json needs configuration first.
+this server, with a subtitle and file hints); /addoncfg/manifest.json needs configuration first; /addonsubs is a
+subtitles-only add-on (Turkish file in Windows-1254, English in UTF-8, French). The Jellyfin movie details list
+external subtitle streams; /jf/Videos/<item>/<source>/Subtitles/<index>/Stream.srt?api_key=... serves them.
 Failures (network failure test, tests/host/failure_it.cpp): /fail/<mode>/<anything> (GET or POST) with mode
   reset      headers + part of the body, then the connection is reset (RST)
   truncated  Content-Length 5000, 100 bytes, then the connection closes
@@ -53,13 +55,24 @@ programme an hour ago. An Xtream API (/xt/player_api.php, exampleuser / examplep
 and streams. Media server variants: /jfempty (no libraries), /jfodd (malformed items, no artwork); /_jfexpire
 (the token stops working), /_jfdown (every /jf* request is reset). Add-on variants: /addonbad and /addonnotjson
 (invalid manifests), /addonempty (empty catalogs), /addonfail (metas and streams answer 500), /addontorrent and
-/addonyt (only torrent / YouTube streams), /addonmulti (several streams: the first direct one is used);
-/_addondown (every add-on request answers 503).
+/addonyt (only torrent / YouTube streams), /addonmulti (several streams: the first direct one is used),
+/addonstreams (lists nothing, offers streams for every "tt" title: a Turkish dub and a 720p stream, with binge
+groups); the default add-on's "find" catalog answers a search (titles whose name contains the words);
+/_addondown (every add-on request answers 503). NG28: /addonbig, a catalog of 10000 titles in pages of 100 (one
+page fails once) and one without pages.
+NG27-FIX1: /addonmeta is a Cinemeta-like add-on (the default add-on's catalogs and details, no streams). A stand-in
+for Stremio's account service (synthetic data only): POST /stremioapi/api/<method> (login, getUser, logout,
+addonCollectionGet, datastoreGet, datastorePut, datastoreMeta) with the account "viewer@example.invalid" /
+"correct-horse-battery" and the envelope {"result": ...} / {"error": {"code", "message"}} the real service uses;
+GET /stremiolink/api/v2/create and /stremiolink/api/v2/read (the phone sign-in: code 101 until
+/_stremiolink_approve?code=<code> plays the phone). Its add-on collection: /addonmeta, /addonstreams, /addonsubs, an
+add-on on 127.0.0.1:11470 (Stremio's local server), one that needs configuration and a damaged entry (no manifest). /_stremiodown makes the account service answer 503; /_stremioexpire ends every session.
 Control: /_log (JSON list of requests), /_reset (also ends the states above). Listens on 127.0.0.1, port written
 to the file in argv[1].
 """
 import gzip
 import json
+import os
 import socket
 import struct
 import sys
@@ -71,10 +84,64 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOG = []
 SEEN = set()
 LOCK = threading.Lock()
-STATE = {'jf_expired': False, 'jf_down': False, 'addon_down': False}
+STATE = {'jf_expired': False, 'jf_down': False, 'addon_down': False, 'stremio_down': False, 'stremio_expired': False}
+STREMIO_USER = {'_id': 'u-example-1', 'email': 'viewer@example.invalid', 'password': 'correct-horse-battery'}
+STREMIO = {'sessions': set(), 'links': {}, 'library': {}, 'puts': 0}
+STREMIO_LIBRARY = [
+    # Continue Watching: a film 10 minutes in; an episode 20 minutes in; a film watched elsewhere and not in the
+    # library (removed + temp); a finished film in the library; a channel (not shown)
+    {'_id': 'tt1000005', 'name': 'Film 5', 'type': 'movie', 'poster': 'https://img.example.com/5.jpg',
+     'posterShape': 'poster', 'removed': False, 'temp': False, '_ctime': '2026-11-01T10:00:00Z',
+     '_mtime': '2026-12-01T20:00:00Z',
+     'state': {'lastWatched': '2026-12-01T20:00:00Z', 'timeWatched': 600000, 'timeOffset': 600000,
+               'overallTimeWatched': 600000, 'timesWatched': 0, 'flaggedWatched': 0, 'duration': 5400000,
+               'video_id': 'tt1000005', 'watched': None, 'noNotif': False},
+     'behaviorHints': {'defaultVideoId': None, 'featuredVideoId': None, 'hasScheduledVideos': False}},
+    {'_id': 'tt2000000', 'name': 'Show 0', 'type': 'series', 'poster': None, 'posterShape': 'poster',
+     'removed': False, 'temp': False, '_ctime': '2026-11-02T10:00:00Z', '_mtime': '2026-12-02T21:00:00.512Z',
+     'state': {'lastWatched': '2026-12-02T21:00:00.512Z', 'timeWatched': 1200000, 'timeOffset': 1200000,
+               'overallTimeWatched': 4000000, 'timesWatched': 1, 'flaggedWatched': 0, 'duration': 2700000,
+               'video_id': 'tt2000000:1:2', 'watched': None, 'noNotif': False},
+     'behaviorHints': {'defaultVideoId': None, 'featuredVideoId': None, 'hasScheduledVideos': False}},
+    {'_id': 'tt1000007', 'name': 'Film 7', 'type': 'movie', 'poster': None, 'posterShape': 'poster',
+     'removed': True, 'temp': True, '_ctime': '2026-11-03T10:00:00Z', '_mtime': '2026-11-30T19:00:00Z',
+     'state': {'lastWatched': '2026-11-30T19:00:00Z', 'timeWatched': 300000, 'timeOffset': 300000,
+               'overallTimeWatched': 300000, 'timesWatched': 0, 'flaggedWatched': 0, 'duration': 5400000,
+               'video_id': 'tt1000007', 'watched': None, 'noNotif': False},
+     'behaviorHints': {'defaultVideoId': None, 'featuredVideoId': None, 'hasScheduledVideos': False}},
+    {'_id': 'tt1000009', 'name': 'Film 9', 'type': 'movie', 'poster': None, 'posterShape': 'poster',
+     'removed': False, 'temp': False, '_ctime': '2026-10-03T10:00:00Z', '_mtime': '2026-10-30T19:00:00Z',
+     'state': {'lastWatched': '2026-10-30T19:00:00Z', 'timeWatched': 0, 'timeOffset': 0,
+               'overallTimeWatched': 5300000, 'timesWatched': 1, 'flaggedWatched': 1, 'duration': 5400000,
+               'video_id': 'tt1000009', 'watched': None, 'noNotif': False},
+     'behaviorHints': {'defaultVideoId': None, 'featuredVideoId': None, 'hasScheduledVideos': False}},
+    {'_id': 'yt_id:UCexample', 'name': 'A channel', 'type': 'channel', 'removed': False, 'temp': False,
+     '_ctime': '2026-10-03T10:00:00Z', '_mtime': '2026-10-03T10:00:00Z', 'state': {}},
+]
 JF_VARIANTS = ('jf', 'jfmoved', 'jfempty', 'jfodd')
-ADDON_VARIANTS = ('addon', 'addoncfg', 'addonbad', 'addonnotjson', 'addonempty', 'addonfail', 'addontorrent',
-                  'addonyt', 'addonmulti')
+ADDON_VARIANTS = ('addon', 'addonbig', 'addonplay', 'addoncfg', 'addonbad', 'addonnotjson', 'addonempty', 'addonfail', 'addontorrent',
+                  'addonyt', 'addonmulti', 'addonsubs', 'addonstreams', 'addonmeta')
+
+# subtitle files (external subtitles test): a Turkish file in Windows-1254 (as most Turkish .srt files are) and an
+# English one in UTF-8
+SUB_TR = ('1\r\n00:00:01,000 --> 00:00:03,000\r\nIşıkları kapat, ağlamayı bırak.\r\n\r\n'
+          '2\r\n00:00:04,000 --> 00:00:06,000\r\nŞimdi İstanbul\'a gidiyoruz, değil mi?\r\n').encode('cp1254')
+SUB_EN = ('1\r\n00:00:01,000 --> 00:00:03,000\r\nTurn off the lights.\r\n').encode('utf-8')
+
+
+def stremio_reset():
+    STREMIO['sessions'].clear()
+    STREMIO['links'].clear()
+    library = STREMIO_LIBRARY
+    # the UI preview (tests/ui-preview/session.sh account) gives its own library and add-ons (JSON files)
+    if os.environ.get('STREMIO_STANDIN_LIBRARY'):
+        with open(os.environ['STREMIO_STANDIN_LIBRARY'], encoding='utf-8') as f:
+            library = json.load(f)
+    STREMIO['library'] = {i['_id']: json.loads(json.dumps(i)) for i in library}
+    STREMIO['puts'] = 0
+
+
+stremio_reset()
 
 
 def playlist(n):
@@ -159,15 +226,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ('/_reset', '/_jfexpire', '/_jfdown', '/_addondown'):
+        if path in ('/_reset', '/_jfexpire', '/_jfdown', '/_addondown', '/_stremiodown', '/_stremioexpire'):
             with LOCK:
                 if path == '/_reset':
                     LOG.clear()
                     SEEN.clear()
                     for k in STATE:
                         STATE[k] = False
+                    stremio_reset()
+                elif path == '/_stremioexpire':
+                    STREMIO['sessions'].clear()
                 else:
-                    STATE[{'/_jfexpire': 'jf_expired', '/_jfdown': 'jf_down', '/_addondown': 'addon_down'}[path]] = True
+                    STATE[{'/_jfexpire': 'jf_expired', '/_jfdown': 'jf_down', '/_addondown': 'addon_down',
+                           '/_stremiodown': 'stremio_down'}[path]] = True
             self.send_response(204)
             self.send_header('Content-Length', '0')
             self.end_headers()
@@ -175,6 +246,19 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.strip('/').split('/')
         if parts and parts[0] == 'fail':
             self.serve_failure(parts[1] if len(parts) > 1 else '')
+            return
+        if path == '/_stremiolink_approve':
+            code = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('code', [''])[0]
+            with LOCK:
+                found = code in STREMIO['links']
+                if found:
+                    key = 'key-%s-%d' % (code, len(STREMIO['sessions']) + 1)
+                    STREMIO['sessions'].add(key)
+                    STREMIO['links'][code] = key
+            self.reply_status(204 if found else 404)
+            return
+        if parts and parts[0] == 'stremiolink':
+            self.serve_stremio_link(parts, urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
             return
         if parts and parts[0] == 'xt':
             self.serve_xtream(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
@@ -352,6 +436,144 @@ class Handler(BaseHTTPRequestHandler):
         if parts and parts[0] in JF_VARIANTS:
             self.serve_jellyfin('POST', parts, body)
             return
+        if len(parts) == 3 and parts[0] == 'stremioapi' and parts[1] == 'api':
+            self.serve_stremio_api(parts[2], body)
+            return
+        self.reply_status(404)
+
+    # ------------------------------------------------------------------ the Stremio account service stand-in
+    def serve_stremio_api(self, method, body):
+        try:
+            req = json.loads(body.decode('utf-8'))
+        except ValueError:
+            req = None
+        with LOCK:
+            LOG.append({'path': '/stremioapi/api/' + method, 'stremio': True,
+                        'type': req.get('type') if isinstance(req, dict) else None,
+                        'items': len(req.get('changes', [])) if isinstance(req, dict) else 0})
+        if STATE['stremio_down']:
+            self.reply_status(503)
+            return
+        if not isinstance(req, dict):
+            self.reply_json(200, {'error': {'code': 0, 'message': 'Invalid request'}})
+            return
+        origin = 'http://%s:%d' % self.server.server_address
+
+        def error(code, message, **more):
+            e = {'code': code, 'message': message}
+            e.update(more)
+            self.reply_json(200, {'error': e})
+
+        if method == 'login':
+            if req.get('type') != 'Login':
+                return error(0, 'Invalid request')
+            if req.get('email') != STREMIO_USER['email']:
+                return error(2, 'User not found', wrongEmail=True)
+            if req.get('password') != STREMIO_USER['password']:
+                return error(3, 'Wrong password', wrongPass=True)
+            with LOCK:
+                key = 'key-login-%d' % (len(STREMIO['sessions']) + 1)
+                STREMIO['sessions'].add(key)
+            return self.reply_json(200, {'result': {'authKey': key, 'user': {
+                '_id': STREMIO_USER['_id'], 'email': STREMIO_USER['email'], 'avatar': None}}})
+        with LOCK:
+            valid = req.get('authKey') in STREMIO['sessions']
+        if not valid:
+            return error(1, 'Session does not exist')
+        if method == 'getUser':
+            return self.reply_json(200, {'result': {'_id': STREMIO_USER['_id'], 'email': STREMIO_USER['email'],
+                                                    'avatar': None, 'trakt': None}})
+        if method == 'logout':
+            with LOCK:
+                STREMIO['sessions'].discard(req.get('authKey'))
+            return self.reply_json(200, {'result': {'success': True}})
+        if method == 'addonCollectionGet':
+            def descriptor(url, manifest, official=False, protected=False):
+                return {'transportUrl': url, 'transportName': 'http', 'manifest': manifest,
+                        'flags': {'official': official, 'protected': protected}}
+            meta_manifest = {'id': 'org.example.meta', 'version': '1.0.0', 'name': 'Test catalog',
+                             'resources': ['catalog', 'meta'], 'types': ['movie', 'series'], 'idPrefixes': ['tt'],
+                             'catalogs': [{'type': 'movie', 'id': 'top', 'name': 'Top', 'extra': [{'name': 'skip'}]},
+                                          {'type': 'series', 'id': 'shows', 'name': 'Shows',
+                                           'extra': [{'name': 'skip'}]},
+                                          {'type': 'movie', 'id': 'find', 'name': 'Find',
+                                           'extra': [{'name': 'search', 'isRequired': True}]}]}
+            addons = [
+                descriptor(origin + '/addonmeta/manifest.json', meta_manifest, official=True, protected=True),
+                descriptor(origin + '/addonstreams/manifest.json',
+                           {'id': 'org.example.streams', 'version': '1.0.0', 'name': 'Test streams',
+                            'catalogs': [], 'resources': ['stream'], 'types': ['movie', 'series'],
+                            'idPrefixes': ['tt']}),
+                descriptor(origin + '/addonsubs/manifest.json',
+                           {'id': 'org.example.subs', 'version': '1.0.0', 'name': 'Test subtitles', 'catalogs': [],
+                            'resources': ['subtitles'], 'types': ['movie', 'series'], 'idPrefixes': ['tt']},
+                           official=True),
+                descriptor('http://127.0.0.1:11470/local-addon/manifest.json',
+                           {'id': 'org.stremio.local', 'version': '1.0.0', 'name': 'Local Files', 'catalogs': [],
+                            'resources': ['meta', 'stream'], 'types': ['movie', 'series', 'other'],
+                            'idPrefixes': ['local:', 'bt:']}, official=True, protected=True),
+                descriptor(origin + '/addoncfg/manifest.json',
+                           {'id': 'org.example.cfg', 'version': '1.0.0', 'name': 'Needs setup', 'catalogs': [],
+                            'resources': ['stream'], 'types': ['movie'],
+                            'behaviorHints': {'configurable': True, 'configurationRequired': True}}),
+                {'transportUrl': origin + '/addonmulti/manifest.json', 'manifest': None},   # damaged: skipped
+            ]
+            if os.environ.get('STREMIO_STANDIN_ADDONS'):
+                with open(os.environ['STREMIO_STANDIN_ADDONS'], encoding='utf-8') as f:
+                    addons = json.load(f)
+            return self.reply_json(200, {'result': {'addons': addons, 'lastModified': '2026-12-01T00:00:00Z'}})
+        if method == 'datastoreGet':
+            if req.get('collection') != 'libraryItem':
+                return error(0, 'Invalid collection')
+            with LOCK:
+                items = list(STREMIO['library'].values())
+                ids = req.get('ids') or []
+            if not req.get('all'):
+                items = [i for i in items if i['_id'] in ids]
+            return self.reply_json(200, {'result': items})
+        if method == 'datastorePut':
+            changes = req.get('changes')
+            if req.get('collection') != 'libraryItem' or not isinstance(changes, list):
+                return error(0, 'Invalid request')
+            with LOCK:
+                for item in changes:
+                    if not isinstance(item, dict) or '_id' not in item or '_mtime' not in item:
+                        continue
+                    old = STREMIO['library'].get(item['_id'])
+                    if old is None or item['_mtime'] >= old.get('_mtime', ''):
+                        STREMIO['library'][item['_id']] = item
+                STREMIO['puts'] += 1
+            return self.reply_json(200, {'result': {'success': True}})
+        if method == 'datastoreMeta':
+            with LOCK:
+                meta = [[i['_id'], 0] for i in STREMIO['library'].values()]
+            return self.reply_json(200, {'result': meta})
+        return error(0, 'Unknown method')
+
+    def serve_stremio_link(self, parts, query):
+        with LOCK:
+            LOG.append({'path': '/'.join([''] + parts), 'stremio': True})
+        if STATE['stremio_down']:
+            self.reply_status(503)
+            return
+        origin = 'http://%s:%d' % self.server.server_address
+        if parts[1:] == ['api', 'v2', 'create']:
+            with LOCK:
+                code = 'C%03d' % (len(STREMIO['links']) + 1)
+                STREMIO['links'][code] = None
+            self.reply_json(200, {'result': {'success': True, 'code': code,
+                                             'link': origin + '/stremiolink/' + code,
+                                             'qrcode': origin + '/stremiolink/qr?data=' + code}})
+            return
+        if parts[1:] == ['api', 'v2', 'read']:
+            code = query.get('code', [''])[0]
+            with LOCK:
+                key = STREMIO['links'].get(code)
+            if key:
+                self.reply_json(200, {'result': {'authKey': key}})
+            else:
+                self.reply_json(200, {'error': {'code': 101, 'message': 'Invalid or expired token'}})
+            return
         self.reply_status(404)
 
     def reply_json(self, status, value):
@@ -398,6 +620,15 @@ class Handler(BaseHTTPRequestHandler):
                                       'ServerId': 'srv1'})
             else:
                 self.reply_status(401)
+            return
+        if (len(rest) == 6 and rest[0] == 'Videos' and rest[3] == 'Subtitles' and rest[5] == 'Stream.srt'
+                and query.get('api_key') == [JF_TOKEN] and not STATE['jf_expired']):
+            body = SUB_TR if rest[4] == '2' else SUB_EN
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/x-subrip')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if not authorized:
             self.reply_status(401)
@@ -455,7 +686,15 @@ class Handler(BaseHTTPRequestHandler):
             if item.startswith('m'):
                 detail = jf_movie(int(item[1:]))
                 detail.update({'Overview': 'About %s.' % item, 'RunTimeTicks': 72000000000, 'Genres': ['Drama'],
-                               'UserData': {'PlaybackPositionTicks': 18000000000}})
+                               'UserData': {'PlaybackPositionTicks': 18000000000},
+                               'MediaSources': [{'Id': 'src-' + item, 'MediaStreams': [
+                                   {'Type': 'Video', 'Index': 0, 'Codec': 'h264', 'Width': 1920, 'Height': 1080},
+                                   {'Type': 'Subtitle', 'Index': 2, 'Codec': 'subrip', 'Language': 'tur',
+                                    'IsExternal': True, 'DisplayTitle': 'Turkish - SUBRIP - External'},
+                                   {'Type': 'Subtitle', 'Index': 3, 'Codec': 'PGSSUB', 'Language': 'eng',
+                                    'IsExternal': True},
+                                   {'Type': 'Subtitle', 'Index': 4, 'Codec': 'subrip', 'Language': 'eng',
+                                    'IsExternal': False}]}]})
                 self.reply_json(200, detail)
             elif item.startswith('s'):
                 self.reply_json(200, {'Name': 'Show', 'Id': item, 'Overview': 'A show.', 'Genres': ['Drama']})
@@ -496,6 +735,144 @@ class Handler(BaseHTTPRequestHandler):
         if len(rest) == 3 and rest[0] in ('meta', 'stream') and variant == 'addonfail':
             self.reply_status(500)
             return
+        if variant == 'addonbig':
+            # NG28: a large catalog read a page at a time: 'big' 10000 titles in pages of 100 (its page at skip=500
+            # is an HTML page once: a page that fails and is read again later), 'news' 50 titles without pages
+            if rest == ['manifest.json']:
+                self.reply_json(200, {'id': 'org.example.big', 'version': '1.0.0', 'name': 'Big catalog',
+                                      'resources': ['catalog'], 'types': ['movie'],
+                                      'catalogs': [{'type': 'movie', 'id': 'big', 'name': 'Big',
+                                                    'extra': [{'name': 'skip'}]},
+                                                   {'type': 'movie', 'id': 'news', 'name': 'News'}]})
+                return
+            if len(rest) >= 3 and rest[0] == 'catalog' and rest[1] == 'movie':
+                last = rest[-1][:-5] if rest[-1].endswith('.json') else rest[-1]
+                skip = int(last[5:]) if last.startswith('skip=') else 0
+                if rest[2].startswith('big'):
+                    with LOCK:
+                        fail = skip == 500 and not STATE.get('big_failed')
+                        if fail:
+                            STATE['big_failed'] = True
+                    if fail:
+                        # an unreadable answer (a proxy's error page with 200): the client's own retries never see it
+                        body = b'<html><body>Temporarily unavailable</body></html>'
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'text/html')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    metas = [{'id': 'tt%d' % (3000000 + i), 'type': 'movie', 'name': 'Big %d' % i,
+                              'poster': 'https://img.example.com/big/%d.webp' % i}
+                             for i in range(skip, min(10000, skip + 100))]
+                else:
+                    metas = [{'id': 'tt%d' % (4000000 + i), 'type': 'movie', 'name': 'News %d' % i}
+                             for i in range(50)]
+                self.reply_json(200, {'metas': metas})
+                return
+            self.reply_status(404)
+            return
+        if variant == 'addonsubs':
+            origin = 'http://%s:%d' % self.server.server_address
+            if rest == ['manifest.json']:
+                self.reply_json(200, {'id': 'org.example.subs', 'version': '1.0.0', 'name': 'Test subtitles',
+                                      'catalogs': [], 'resources': ['subtitles'], 'types': ['movie', 'series'],
+                                      'idPrefixes': ['tt']})
+            elif len(rest) >= 3 and rest[0] == 'subtitles':
+                release = 'Film.2001.1080p.WEB-DL.x264-GRP'
+                self.reply_json(200, {'subtitles': [
+                    {'id': 'f1', 'url': origin + '/addonsubs/file/fr.srt', 'lang': 'fre'},
+                    {'id': 't1', 'url': origin + '/addonsubs/file/tr.srt', 'lang': 'tur', 'movieReleaseName': release},
+                    {'id': 'e1', 'url': origin + '/addonsubs/file/en.srt', 'lang': 'eng', 'label': 'English'}]})
+            elif rest[:1] == ['file'] and len(rest) == 2:
+                body = SUB_TR if rest[1] == 'tr.srt' else SUB_EN
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-subrip')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.reply_status(404)
+            return
+        if variant == 'addonplay':
+            # details that name another video, list streams themselves (with a new link every time), a stream that needs
+            # request headers, an HLS master playlist, and links that are refused or gone
+            origin = 'http://%s:%d' % self.server.server_address
+            with LOCK:
+                asked = sum(1 for e in LOG if e.get('path', '').startswith('/addonplay/meta/'))
+            film = origin + '/plain/movie/exampleuser/examplepass/3000.mkv'
+            if rest == ['manifest.json']:
+                self.reply_json(200, {'id': 'org.example.play', 'version': '1.0.0', 'name': 'Test play',
+                                      'catalogs': [{'type': 'movie', 'id': 'all', 'name': 'All'}],
+                                      'resources': ['catalog', 'meta', 'stream'], 'types': ['movie', 'series']})
+            elif rest[:1] == ['meta'] and rest[2] == 'other.json':
+                self.reply_json(200, {'meta': {'id': 'other', 'type': 'movie', 'name': 'Other',
+                                               'behaviorHints': {'defaultVideoId': 'other:main'}}})
+            elif rest[:1] == ['meta']:
+                self.reply_json(200, {'meta': {'id': 'show', 'type': 'series', 'name': 'Show', 'videos': [
+                    {'id': 'show:1:1', 'season': 1, 'episode': 1, 'title': 'One',
+                     'streams': [{'url': film + '?fresh=%d' % asked, 'name': 'Inline'}]},
+                    {'id': 'show:1:2', 'season': 1, 'episode': 2, 'title': 'Two'}]}})
+            elif rest[:1] == ['stream'] and rest[2] in ('other:main.json', 'show:1:2.json'):
+                self.reply_json(200, {'streams': [{'url': origin + '/addonplay/file/need', 'name': 'Headers',
+                                                   'behaviorHints': {'proxyHeaders': {'request': {
+                                                       'Referer': 'http://page.example.com/a, b', 'X-Test': 'v'}}}}]})
+            elif rest[:1] == ['stream']:
+                self.reply_json(200, {'streams': []})
+            elif rest == ['file', 'need']:
+                if self.headers.get('Referer') != 'http://page.example.com/a, b' or self.headers.get('X-Test') != 'v':
+                    self.reply_status(403)
+                    return
+                self.send_response(206)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Range', 'bytes 0-1023/5000000')
+                self.send_header('Content-Length', '1024')
+                self.end_headers()
+                self.wfile.write(b'x' * 1024)
+            elif rest == ['file', 'big']:   # ignores Range: the check must stop by itself
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Length', str(1 << 30))
+                self.end_headers()
+                sent = 0
+                try:
+                    while sent < 1 << 30:
+                        self.wfile.write(b'x' * 65536)
+                        sent += 65536
+                except OSError:
+                    pass
+                with LOCK:
+                    LOG.append({'path': '/bigsent/%d' % (1 if sent < 64 << 20 else 0)})
+                self.close_connection = True
+            elif rest == ['file', 'master.m3u8']:
+                body = (b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=20000000,RESOLUTION=3840x2160,CODECS="hvc1.2.4.L150"\na\n'
+                        b'#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080,CODECS="avc1.640028"\nb\n')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/vnd.apple.mpegurl')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.reply_status(404)
+            return
+        if variant == 'addonstreams':
+            origin = 'http://%s:%d' % self.server.server_address
+            if rest == ['manifest.json']:
+                self.reply_json(200, {'id': 'org.example.streams', 'version': '1.0.0', 'name': 'Test streams',
+                                      'catalogs': [], 'resources': ['stream'], 'types': ['movie', 'series'],
+                                      'idPrefixes': ['tt']})
+            elif len(rest) == 3 and rest[0] == 'stream':
+                item = urllib.parse.quote(rest[2][:-5])
+                self.reply_json(200, {'streams': [
+                    {'url': origin + '/plain/movie/exampleuser/examplepass/3000.mkv?dub=' + item,
+                     'name': 'B 1080p', 'description': 'Film.2001.1080p.WEB-DL.H.264 TR Dublaj',
+                     'behaviorHints': {'bingeGroup': 'b-1080-dub'}},
+                    {'url': origin + '/plain/movie/exampleuser/examplepass/3000.mkv?sd=' + item,
+                     'name': 'B 720p', 'description': 'Film.2001.720p.WEB.H.264',
+                     'behaviorHints': {'bingeGroup': 'b-720'}}]})
+            else:
+                self.reply_status(404)
+            return
         if len(rest) == 3 and rest[0] == 'stream' and variant in ('addontorrent', 'addonyt', 'addonmulti'):
             origin = 'http://%s:%d' % self.server.server_address
             torrent = {'infoHash': '0123456789abcdef0123456789abcdef01234567', 'name': 'Torrent'}
@@ -507,6 +884,18 @@ class Handler(BaseHTTPRequestHandler):
                                        'name': 'First'},
                                       {'url': 'https://cdn.example.com/second.mp4', 'name': 'Second'}]}[variant]
             self.reply_json(200, {'streams': streams})
+            return
+        if variant == 'addonmeta' and rest and rest[0] == 'stream':
+            self.reply_status(404)
+            return
+        if rest == ['manifest.json'] and variant == 'addonmeta':
+            self.reply_json(200, {'id': 'org.example.meta', 'version': '1.0.0', 'name': 'Test catalog',
+                                  'resources': ['catalog', 'meta'], 'types': ['movie', 'series'], 'idPrefixes': ['tt'],
+                                  'catalogs': [{'type': 'movie', 'id': 'top', 'name': 'Top', 'extra': [{'name': 'skip'}]},
+                                               {'type': 'series', 'id': 'shows', 'name': 'Shows',
+                                                'extra': [{'name': 'skip'}]},
+                                               {'type': 'movie', 'id': 'find', 'name': 'Find',
+                                                'extra': [{'name': 'search', 'isRequired': True}]}]})
             return
         if rest == ['manifest.json']:
             manifest = {'id': 'org.example.test', 'version': '1.0.0', 'name': 'Test add-on',
@@ -531,6 +920,10 @@ class Handler(BaseHTTPRequestHandler):
                          for i in range(skip, min(237, skip + 100))]
             elif rest[1] == 'series' and rest[2].startswith('shows'):
                 metas = [{'id': 'tt%d' % (2000000 + i), 'type': 'series', 'name': 'Show %d' % i} for i in range(2)]
+            elif rest[1] == 'movie' and rest[2] == 'find' and last.startswith('search='):
+                words = urllib.parse.unquote(last[7:]).lower()
+                metas = [{'id': 'tt%d' % (1000000 + i), 'type': 'movie', 'name': 'Film %d' % i}
+                         for i in range(237) if words in ('film %d' % i)][:20]
             else:
                 metas = []
             self.reply_json(200, {'metas': metas})
@@ -550,8 +943,13 @@ class Handler(BaseHTTPRequestHandler):
             origin = 'http://%s:%d' % self.server.server_address
             self.reply_json(200, {'streams': [
                 {'infoHash': '0123456789abcdef0123456789abcdef01234567', 'name': 'Torrent'},
+                {'url': 'https://cdn.example.com/uhd.mkv', 'name': '4K DV HDR',
+                 'description': 'Film.2001.2160p.WEB-DL.DV.HDR.H.265.DDP5.1.Atmos\n15.2 GB'},
                 {'url': origin + '/plain/movie/exampleuser/examplepass/3000.mkv?for=' + urllib.parse.quote(item),
-                 'name': 'Direct', 'behaviorHints': {'proxyHeaders': {'request': {'User-Agent': 'ExampleAddonAgent/1.0'}}}}]})
+                 'name': 'Direct', 'behaviorHints': {'proxyHeaders': {'request': {'User-Agent': 'ExampleAddonAgent/1.0'}},
+                                                     'filename': 'Film.2001.1080p.WEB-DL.x264-GRP.mkv',
+                                                     'videoSize': 734003200},
+                 'subtitles': [{'id': 's1', 'url': origin + '/addonsubs/file/tr.srt', 'lang': 'tur'}]}]})
             return
         self.reply_status(404)
 

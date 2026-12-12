@@ -2,6 +2,7 @@
 #ifndef PS4IPTV_TESTS_CHECK_H
 #define PS4IPTV_TESTS_CHECK_H
 
+#include <atomic>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -10,8 +11,8 @@
 namespace check {
     struct Registry {
         std::vector<std::pair<const char *, std::function<void()>>> tests;
-        int checks = 0;
-        int failures = 0;
+        std::atomic<int> checks{0};     // callbacks on other threads check too
+        std::atomic<int> failures{0};
 
         static Registry &get() {
             static Registry r;

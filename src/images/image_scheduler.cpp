@@ -1,5 +1,7 @@
 #include "image_scheduler.h"
 
+#include <algorithm>
+
 namespace images {
 
     Scheduler::Scheduler() : cfg(Config()) {}
@@ -9,7 +11,13 @@ namespace images {
         for (const auto &u: queue) {
             auto it = items.find(u);
             if (it != items.end() && it->second.state == State::Queued) {
-                items.erase(it);
+                if (it->second.failures > 0) {
+                    // NG28: a retry that scrolled away before its turn keeps its count (the back-off stays bounded)
+                    it->second.state = State::Failed;
+                    it->second.retryAt = now;
+                } else {
+                    items.erase(it);
+                }
             }
         }
         queue.clear();
@@ -46,12 +54,62 @@ namespace images {
             return;
         }
         loading--;
+        Item &item = it->second;
         if (result == Result::Ok) {
-            it->second.state = State::Ready;
+            item.state = State::Ready;
+            item.failures = 0;
+        } else if (result == Result::Permanent) {
+            item.state = State::Failed;
+            item.retryAt = -1;
         } else {
-            it->second.state = State::Failed;
-            it->second.retryAt = result == Result::Permanent ? -1 : now + cfg.retryAfter;
+            item.state = State::Failed;
+            const size_t n = (size_t) item.failures++;
+            item.retryAt = now + (n < cfg.quickRetries.size() ? cfg.quickRetries[n] : cfg.retryAfter);
         }
+    }
+
+    int Scheduler::retryFailed() {
+        int n = 0;
+        for (auto it = items.begin(); it != items.end();) {
+            if (it->second.state == State::Failed) {
+                it = items.erase(it);
+                n++;
+            } else {
+                ++it;
+            }
+        }
+        return n;
+    }
+
+    std::vector<std::string> Scheduler::unwanted(const std::vector<std::string> &urls) const {
+        std::vector<std::string> out;
+        if (loading == 0) {
+            return out;
+        }
+        for (const auto &kv: items) {
+            if (kv.second.state == State::Loading && std::find(urls.begin(), urls.end(), kv.first) == urls.end()) {
+                out.push_back(kv.first);
+            }
+        }
+        return out;
+    }
+
+    void Scheduler::cancel(const std::string &url) {
+        auto it = items.find(url);
+        if (it != items.end() && it->second.state == State::Loading) {
+            loading--;
+            if (it->second.failures > 0) {
+                it->second.state = State::Failed;   // its retry count stays (bounded back-off)
+                it->second.retryAt = 0;
+            } else {
+                items.erase(it);
+            }
+        }
+    }
+
+    int Scheduler::failures(const std::string &url) const {
+        auto it = items.find(url);
+        return it == items.end() ? 0 : it->second.failures;
     }
 
     Scheduler::State Scheduler::state(const std::string &url) const {

@@ -234,13 +234,16 @@ TEST(brand_package_images) {
     CHECK(icon.w == 512 && icon.h == 512 && icon.depth == 8 && icon.colorType == 2 && icon.interlace == 0);
     CHECK(icon.bytes > 0 && icon.bytes < 256 * 1024);
 
-    // still what the app draws: pic1 is the loading screen's first frame in V7 Blue, icon0 the icon composition
+    // still what the app draws: pic1 is the neutral start image, icon0 the icon composition
     // (rasterized here without supersampling or dither: only the soft edges differ)
     const brandart::Colors blue = brandart::colorsOf(palette::ACCENTS[palette::DEFAULT_ACCENT]);
     brandart::Mesh splash;
-    brandart::splash::frame(splash, blue, 0.0);
+    brandart::splash::startImage(splash);
+    for (const auto &v: splash) {   // neutral: no accent colour before the saved one is known
+        CHECK(std::abs((int) v.c.r - (int) v.c.b) <= 16);
+    }
     double dPic = meanDifference(assetPath("pic1.png"), splash, 1920, 1080, blue.background);
-    std::printf("     pic1.png vs the loading screen's first frame: mean difference %.3f\n", dPic);
+    std::printf("     pic1.png vs the neutral start image: mean difference %.3f\n", dPic);
     CHECK(dPic < 1.5);
     brandart::Mesh ic;
     brandart::icon::frame(ic, blue);

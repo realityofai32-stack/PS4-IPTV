@@ -34,6 +34,20 @@ namespace stability {
     // presets)
     Options mpvOptions(StabilityPreset preset);
 
+    // The same for movies and episodes, with the demuxer memory divided for them. mpv keeps two budgets: read-ahead
+    // (demuxer-max-bytes) and what already played (demuxer-max-back-bytes, 50 MiB by default). At 20 Mbit/s the live
+    // presets' read-ahead holds about 27 s (Balanced) and at a 40 Mbit/s Blu-ray peak 13 s, so films take 32 MiB of
+    // the back buffer for reading ahead. The total stays the same; unused read-ahead still serves short seeks back
+    // (demuxer-donate-buffer, mpv's default).
+    Options vodOptions(StabilityPreset preset);
+
+    // Decoded pictures ready ahead of their time, made on a thread of their own (mpv's vd-queue). Without it mpv decodes
+    // a picture when it needs it, and one slow call is a visible stop: the PS4's decoder needs 1-2 ms on average, but
+    // single calls took 89-263 ms on the console (NG5). They are copies in normal memory, not the decoder's own
+    // pictures, and come from what is buffered already: no added delay behind the live edge.
+    // Whichever limit is reached first counts: 12 pictures are 240 ms at 50 fps and 37 MB at 1080p.
+    Options decoderQueueOptions();
+
     // the option names mpvOptions() may use (verified against the build; tests check against this list)
     const std::vector<std::string> &verifiedOptionNames();
 

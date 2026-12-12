@@ -1,0 +1,35 @@
+wait 6
+press up 2
+press right 10
+press x 1
+wait 2
+press down 4
+press right 1
+press down 2
+wait 1
+shot p0
+press x 1
+wait 1
+press down 1
+press x 1
+wait 1
+shot p1
+press x 1
+wait 1
+press down 1
+press x 1
+wait 1
+shot p2
+press x 1
+wait 1
+press down 1
+press x 1
+wait 1
+shot p3
+press x 1
+wait 1
+press down 1
+press x 1
+wait 1
+shot p4
+quit

@@ -73,13 +73,17 @@ TEST(theme_text_contrast_on_every_surface) {
 TEST(theme_every_accent_preset_is_readable) {
     CHECK(ACCENT_COUNT >= 8);
     CHECK_EQ(DEFAULT_ACCENT, 0);
-    CHECK_EQ(std::string(ACCENTS[DEFAULT_ACCENT].key), std::string("blue"));
+    // V7 White (NG16-FIX1); V7 Coral was NG16's default, V7 Blue the one before the V7 design (settings migrate once)
+    CHECK_EQ(std::string(ACCENTS[DEFAULT_ACCENT].key), std::string("white"));
+    CHECK_EQ(std::string(ACCENTS[CORAL_ACCENT].key), std::string("coral"));
+    CHECK_EQ(std::string(ACCENTS[PREVIOUS_DEFAULT_ACCENT].key), std::string("blue"));
     for (int i = 0; i < ACCENT_COUNT; i++) {
         const Accent &a = ACCENTS[i];
         // focused row fill: text stays readable, and it differs from the rows around it
         expectContrast("textPrimary", TEXT_PRIMARY, {a.key, a.focus}, 7.0);
         expectContrast("textSecondary", TEXT_SECONDARY, {a.key, a.focus}, 4.5);
-        CHECK(contrast(a.focus, SURFACE) >= 1.15);
+        // (the V7 design marks focus with the accent ring; the tinted fill only has to differ from the surfaces)
+        CHECK(contrast(a.focus, SURFACE) >= 1.1);
         // selected chip / tab at rest
         expectContrast("textPrimary", TEXT_PRIMARY, {a.key, a.muted}, 7.0);
         // captions on an accent fill: large semibold text only (primary button, focused chip)
@@ -113,7 +117,7 @@ TEST(theme_every_accent_preset_is_readable) {
 TEST(theme_focus_is_visible_and_surfaces_stay_dark) {
     // focused fills differ from what is around them (the border carries most of it)
     CHECK(contrast(CARD_HOVER, CARD) >= 1.3);
-    CHECK(contrast(SURFACE, BACKGROUND) >= 1.1);
+    CHECK(contrast(SURFACE, BACKGROUND) >= 1.05);   // V7: quiet charcoal steps, the controls carry thin edges
     // near-black / charcoal: no large bright surfaces (the accent only fills small things)
     for (const Rgba &s: {BACKGROUND, BACKGROUND_SECONDARY, SURFACE, CARD, SURFACE_ELEVATED, CARD_HOVER,
                          LOGO_TILE}) {
@@ -131,11 +135,13 @@ TEST(theme_focus_is_visible_and_surfaces_stay_dark) {
 // (the posters / cards that are not focused) stays clearly visible
 TEST(theme_v2_row_focus_dividers_and_artwork_dim) {
     for (const Accent &a: ACCENTS) {
+        // V7: a focused row is its tinted surface, the accent edge and a 2 px accent ring (ui/focus_style.h): the
+        // ring carries the focus, the tint only has to read as a raised surface
         double surface = contrast(a.focus, BACKGROUND);
-        if (surface < 1.3) {
-            std::printf("  %s: focused row surface contrast %.2f < 1.30\n", a.key, surface);
+        if (surface < 1.2) {
+            std::printf("  %s: focused row surface contrast %.2f < 1.20\n", a.key, surface);
         }
-        CHECK(surface >= 1.3);
+        CHECK(surface >= 1.2);
         CHECK(contrast(a.accent, a.focus) >= 3.0);         // the edge reads on the focused surface
         CHECK(contrast(a.accent, BACKGROUND) >= 4.5);      // and next to unfocused rows
     }
@@ -163,9 +169,9 @@ TEST(theme_v3_neutral_black_base_and_restrained_accent) {
         CHECK(coolCast(bg.color) <= 13);   // v2 was 9..31 (navy)
         CHECK(chroma(bg.color) <= 13);
     }
-    // the page itself is nearly black
-    CHECK(luminance(BACKGROUND) < 0.003);
-    CHECK(BACKGROUND.r <= 8 && BACKGROUND.g <= 8 && BACKGROUND.b <= 10);
+    // the page itself is a near-black charcoal (design-references/: about rgb(14, 15, 18))
+    CHECK(luminance(BACKGROUND) < 0.006);
+    CHECK(BACKGROUND.r <= 18 && BACKGROUND.g <= 18 && BACKGROUND.b <= 20);
     // texture modulation of backdrops is grey (dims the artwork without tinting it)
     CHECK(chroma(BACKDROP_TINT) <= 4 && chroma(ARTWORK_DIM) <= 12);
     for (const Accent &a: ACCENTS) {

@@ -158,6 +158,18 @@ namespace dl {
                 }
                 continue;
             }
+            if (it.isTorrent()) {
+                // NG27: its data is in the torrent's folder (resume data there): nothing to cut back
+                State before = it.state;
+                it.state = recoveredState(it.state, autoResume);
+                if (before == State::Downloading || before == State::WaitingForNetwork) {
+                    LOG_I("downloads", "%s: torrent interrupted at %lld bytes -> %s", it.fileName.c_str(),
+                          (long long) it.downloadedBytes, stateKey(it.state));
+                }
+                it.attempts = 0;
+                it.retryAt = 0;
+                continue;
+            }
             std::string part = partPath(it);
             parts.push_back(it.fileName + ".part");
             int64_t size = fs::fileSize(part);
@@ -249,10 +261,7 @@ namespace dl {
             std::lock_guard<std::mutex> lock(m);
             stopping = true;
             if (activeCancel) {
-                if (stopReason == StopReason::None) {
-                    stopReason = StopReason::Shutdown;
-                }
-                activeCancel->store(true);
+                requestStopLocked(StopReason::Shutdown);
             }
         }
         cv.notify_all();
@@ -269,11 +278,15 @@ namespace dl {
         thread = nullptr;
     }
 
+    void DownloadManager::requestStopLocked(StopReason reason) {
+        stopReason = std::max(stopReason, reason);
+        activeCancel->store(true);
+    }
+
     void DownloadManager::shutdown() {
         std::lock_guard<std::mutex> lock(m);
         if (activeCancel) {
-            stopReason = StopReason::Shutdown;
-            activeCancel->store(true);
+            requestStopLocked(StopReason::Shutdown);
         }
         stopping = true;
         cv.notify_all();
@@ -320,6 +333,10 @@ namespace dl {
             if (cr.profileId == best->profileId) {
                 found = &cr;
             }
+        }
+        static const Credentials NONE;
+        if (best->isTorrent()) {
+            found = &NONE;   // NG27: a torrent needs no account
         }
         if (found == nullptr || (!best->profileTag.empty() && profileTag(found->server, found->username) != best->profileTag)) {
             best->state = State::Failed;
@@ -548,7 +565,63 @@ namespace dl {
             liveProgress = LiveProgress();
         };
 
-        if (!file.open(part, &err)) {
+        if (work.isTorrent()) {
+            // NG27: the torrent engine downloads it (injected); finished, the file is at `part`
+            TorrentResult r;
+            if (cfg.torrentTransfer) {
+                TorrentJob job;
+                job.item = work;
+                job.partPath = part;
+                job.cancel = cancelFlag;
+                std::string key = work.key;
+                job.progress = [this, key](int64_t done, int64_t t, double speed) {
+                    std::lock_guard<std::mutex> lock(m);
+                    if (Item *it = findLocked(key)) {
+                        it->downloadedBytes = done;
+                        it->durableBytes = done;
+                        if (t > 0) {
+                            it->expectedBytes = t;
+                        }
+                    }
+                    liveProgress.bytes = done;
+                    liveProgress.total = t;
+                    liveProgress.speed = speed;
+                    liveProgress.eta = speed > 0 && t > done ? (double) (t - done) / speed : -1;
+                    gen++;
+                };
+                r = cfg.torrentTransfer(job);
+            } else {
+                r.problem = Problem::Storage;
+            }
+            written = r.done;
+            total = r.total;
+            bool stopped;
+            {
+                std::lock_guard<std::mutex> lock(m);
+                stopped = stopReason != StopReason::None;
+            }
+            switch (r.end) {
+                case TorrentResult::End::Completed:
+                    end = End::Completed;
+                    break;
+                case TorrentResult::End::Stopped:
+                    end = stopped ? End::Stopped : End::Retry;
+                    problem = stopped ? Problem::None : Problem::Network;
+                    break;
+                case TorrentResult::End::Retry:
+                    end = stopped ? End::Stopped : End::Retry;
+                    problem = r.problem;
+                    break;
+                default:
+                    end = stopped ? End::Stopped : End::Fail;
+                    problem = r.problem == Problem::None ? Problem::Storage : r.problem;
+                    break;
+            }
+            if (problem == Problem::NoSpace) {
+                needed = total > written ? total - written : 0;
+                available = cfg.freeSpace ? cfg.freeSpace(cfg.root) : -1;
+            }
+        } else if (!file.open(part, &err)) {
             LOG_E("downloads", "%s: %s", work.fileName.c_str(), err.c_str());
             problem = Problem::Storage;
         } else {
@@ -736,7 +809,9 @@ namespace dl {
         // ---- finalize the file outside the lock
         std::string finalPath = completedPath(work);
         if (end == End::Completed) {
-            file.sync();
+            if (!work.isTorrent()) {
+                file.sync();
+            }
             file.close();
             int64_t size = fs::fileSize(part);
             if (total >= 0 && size != total) {
@@ -803,8 +878,8 @@ namespace dl {
                         }
                         LOG_I("downloads", "%s: stopped at %lld bytes (%s)", it->fileName.c_str(), (long long) written,
                               reason == StopReason::Pause ? "paused" : reason == StopReason::Suspend ? "playback"
-                                                                     : reason == StopReason::Cancel ? "cancelled"
-                                                                                                    : "app exit");
+                                                                     : reason == StopReason::Shutdown ? "app exit"
+                                                                                                      : "cancelled");
                         break;
                     case End::Retry: {
                         it->problem = problem;
@@ -839,15 +914,20 @@ namespace dl {
                     it->availableBytes = available;
                 }
             }
-            if (reason == StopReason::Cancel && it != nullptr) {
+            if (it != nullptr && reason == StopReason::Pause
+                && (it->state == State::Queued || it->state == State::WaitingForNetwork)) {
+                it->state = State::Paused;   // the pause arrived while a network error was being handled
+            }
+            // cancelled: forgotten, unless it completed before the transfer could stop (finished media is only ever
+            // deleted by remove())
+            if (it != nullptr && (reason == StopReason::Remove || (reason == StopReason::Cancel && end != End::Completed))) {
                 list.erase(std::remove_if(list.begin(), list.end(), [&work](const Item &i) { return i.key == work.key; }),
                            list.end());
                 removed = true;
             }
         }
         if (removed) {
-            // a transfer cancelled at the moment it completed leaves no file behind either
-            deleteFiles(work, end == End::Completed || reason != StopReason::Cancel);
+            deleteFiles(work, reason != StopReason::Cancel);   // a deleted one: also the file it may just have completed
         }
         finishActive();
         touch();
@@ -877,8 +957,7 @@ namespace dl {
             }
             suspended = active;
             if (active && activeCancel) {
-                stopReason = StopReason::Suspend;
-                activeCancel->store(true);
+                requestStopLocked(StopReason::Suspend);
             }
             LOG_I("downloads", "playback %s: downloads %s", active ? "started" : "ended", active ? "paused" : "resume");
         }
@@ -989,7 +1068,7 @@ namespace dl {
                         c = &cr;
                     }
                 }
-                if (c == nullptr) {
+                if (c == nullptr && !item.isTorrent()) {
                     return Enqueue::NoProfile;
                 }
                 int64_t avail = cfg.freeSpace(cfg.root);
@@ -1000,8 +1079,12 @@ namespace dl {
                 for (const auto &it: list) {
                     taken.push_back(it.fileName);
                 }
-                item.profileName = c->name;
-                item.profileTag = profileTag(c->server, c->username);
+                if (c != nullptr && !item.isTorrent()) {
+                    item.profileName = c->name;
+                    item.profileTag = profileTag(c->server, c->username);
+                } else {
+                    item.profileTag.clear();   // NG27: a torrent belongs to no account (profileName: the caller's)
+                }
                 item.extension = sanitizeExtension(item.extension);
                 item.fileName = makeFileName(item.kind, item.contentId, item.extension, item.profileId, taken);
                 item.state = State::Queued;
@@ -1038,8 +1121,7 @@ namespace dl {
                 return;
             }
             if (key == activeKey && activeCancel) {
-                stopReason = StopReason::Pause;
-                activeCancel->store(true);   // the worker saves the state when the transfer has stopped
+                requestStopLocked(StopReason::Pause);   // the worker saves the state when the transfer has stopped
             } else {
                 it->state = State::Paused;
             }
@@ -1048,28 +1130,121 @@ namespace dl {
         persist();
     }
 
+    bool DownloadManager::resumeLocked(Item &it) {
+        if (it.state == State::Completed || it.state == State::Downloading || it.problem == Problem::RestartNeeded) {
+            return false;   // (RestartNeeded: confirmRestart() decides)
+        }
+        if (it.problem == Problem::FileMissing) {
+            it.downloadedBytes = 0;
+            it.durableBytes = 0;
+        }
+        it.state = State::Queued;
+        it.problem = Problem::None;
+        it.attempts = 0;
+        it.retryAt = 0;
+        return true;
+    }
+
     void DownloadManager::resume(const std::string &key) {
         {
             std::lock_guard<std::mutex> lock(m);
             Item *it = findLocked(key);
-            if (it == nullptr || it->state == State::Completed || it->state == State::Downloading) {
+            if (it == nullptr || !resumeLocked(*it)) {
                 return;
             }
-            if (it->problem == Problem::RestartNeeded) {
-                return;   // confirmRestart() decides
-            }
-            if (it->problem == Problem::FileMissing) {
-                it->downloadedBytes = 0;
-                it->durableBytes = 0;
-            }
-            it->state = State::Queued;
-            it->problem = Problem::None;
-            it->attempts = 0;
-            it->retryAt = 0;
         }
         touch();
         persist();
         cv.notify_all();
+    }
+
+    DownloadManager::Batch DownloadManager::cancelAll(const std::vector<std::string> &keys) {
+        Batch result;
+        std::vector<Item> removed;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            for (const auto &key: keys) {
+                const Item *it = findLocked(key);
+                if (it == nullptr) {
+                    continue;
+                }
+                if (it->state == State::Completed) {
+                    result.completed++;
+                    continue;
+                }
+                result.changed++;
+                if (key == activeKey && activeCancel) {
+                    requestStopLocked(StopReason::Cancel);   // the worker deletes its partial once it stopped
+                    continue;
+                }
+                removed.push_back(*it);
+                list.erase(std::remove_if(list.begin(), list.end(), [&key](const Item &i) { return i.key == key; }),
+                           list.end());
+            }
+        }
+        for (const Item &it: removed) {
+            deleteFiles(it, false);
+        }
+        LOG_I("downloads", "%d download(s) cancelled together, %d already completed kept", result.changed,
+              result.completed);
+        if (result.changed > 0) {
+            touch();
+            persist();
+        }
+        return result;
+    }
+
+    DownloadManager::Batch DownloadManager::pauseAll(const std::vector<std::string> &keys) {
+        Batch result;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            for (const auto &key: keys) {
+                Item *it = findLocked(key);
+                if (it == nullptr) {
+                    continue;
+                }
+                if (it->state == State::Completed) {
+                    result.completed++;
+                } else if (key == activeKey && activeCancel) {
+                    requestStopLocked(StopReason::Pause);
+                    result.changed++;
+                } else if (it->state == State::Queued || it->state == State::WaitingForNetwork) {
+                    it->state = State::Paused;
+                    result.changed++;
+                }
+            }
+        }
+        if (result.changed > 0) {
+            touch();
+            persist();
+        }
+        return result;
+    }
+
+    DownloadManager::Batch DownloadManager::resumeAll(const std::vector<std::string> &keys) {
+        Batch result;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            for (const auto &key: keys) {
+                Item *it = findLocked(key);
+                if (it == nullptr || it->state == State::Queued) {
+                    continue;   // gone, or queued already
+                }
+                if (it->state == State::Completed) {
+                    result.completed++;
+                } else if (it->problem == Problem::RestartNeeded) {
+                    result.restartNeeded++;
+                } else if (resumeLocked(*it)) {
+                    result.changed++;
+                }
+            }
+        }
+        if (result.changed > 0) {
+            touch();
+            persist();
+            cv.notify_all();
+        }
+        return result;
     }
 
     void DownloadManager::confirmRestart(const std::string &key) {
@@ -1100,9 +1275,22 @@ namespace dl {
 
     void DownloadManager::deleteFiles(const Item &item, bool media) {
         fs::removeFile(partPath(item));
+        if (item.isTorrent() && cfg.torrentDiscard) {
+            cfg.torrentDiscard(item);   // NG27: the torrent's folder (what was downloaded of it)
+        }
         if (media) {
             if (fs::exists(completedPath(item)) && !fs::removeFile(completedPath(item))) {
                 LOG_E("downloads", "%s: could not delete the file: errno %d", item.fileName.c_str(), errno);
+            }
+            if (item.isTorrent()) {
+                // NG27: the subtitle files that came with it ("movie_12.tur.srt" beside "movie_12.mkv")
+                std::string dir = dirOf(cfg.root, folderOf(item.kind));
+                std::string stem = item.fileName.substr(0, item.fileName.rfind('.')) + ".";
+                for (const auto &e: fs::listDir(dir)) {
+                    if (!e.dir && e.name != item.fileName && e.name.compare(0, stem.size(), stem) == 0) {
+                        fs::removeFile(fs::join(dir, e.name));
+                    }
+                }
             }
         }
     }
@@ -1117,8 +1305,7 @@ namespace dl {
                 return;
             }
             if (key == activeKey && activeCancel) {
-                stopReason = StopReason::Cancel;
-                activeCancel->store(true);
+                requestStopLocked(StopReason::Cancel);
                 active = true;   // the worker deletes the partial once the transfer has stopped
             } else {
                 copy = *it;
@@ -1143,8 +1330,7 @@ namespace dl {
                 return true;
             }
             if (key == activeKey && activeCancel) {
-                stopReason = StopReason::Cancel;
-                activeCancel->store(true);
+                requestStopLocked(StopReason::Remove);
                 return true;
             }
             copy = *it;
@@ -1157,7 +1343,7 @@ namespace dl {
             LOG_E("downloads", "%s: delete failed: errno %d", copy.fileName.c_str(), errno);
             return false;
         }
-        fs::removeFile(partPath(copy));
+        deleteFiles(copy, true);   // the partial file; NG27: a torrent's folder and subtitle files
         {
             std::lock_guard<std::mutex> lock(m);
             list.erase(std::remove_if(list.begin(), list.end(), [&key](const Item &i) { return i.key == key; }),

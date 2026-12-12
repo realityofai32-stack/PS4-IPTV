@@ -337,7 +337,7 @@ TEST(data_directory_in_place_of_a_file) {
     std::string w;
     SettingsStore settings(dir);
     settings.load(&w);
-    CHECK_EQ(settings.get().accentColor, std::string("blue"));   // defaults: the loading screen is V7 Blue
+    CHECK_EQ(settings.get().accentColor, std::string("white"));   // defaults: the loading screen is V7 White
     std::string err;
     CHECK(!settings.save(&err));
     CHECK(err.find("is a directory") != std::string::npos);

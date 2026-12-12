@@ -2,12 +2,12 @@
 # Coverage-guided fuzzing (libFuzzer, LLVM 12 from toolchain/) with UndefinedBehaviorSanitizer and libstdc++'s
 # bounds assertions, then every corpus input replayed under GCC's AddressSanitizer + UBSan (LLVM 12's ASan runtime
 # predates the host glibc's thread-local storage layout and cannot start here).
-# Usage: tests/fuzz/run-fuzz.sh [seconds per target, default 60]
+# Usage: tests/fuzz/run-fuzz.sh [seconds per target, default 60]   (FUZZ_ONLY=fuzz_subtitles: one target)
 set -euo pipefail
 export LC_ALL=C
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CXX="$REPO/toolchain/llvm-12.0.1/bin/clang++"
-OUT="$REPO/build/fuzz"
+OUT="${V7_TEST_OUT:-$REPO/build/fuzz}"
 SECONDS_EACH="${1:-60}"
 S="$REPO/src"
 mkdir -p "$OUT"
@@ -16,6 +16,7 @@ ASAN=(-std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -
       -Wno-maybe-uninitialized -I "$S")
 build() {
     local name="$1"; shift
+    [[ -z "${FUZZ_ONLY:-}" || "$name" == "$FUZZ_ONLY" ]] || return 0   # one target: only that one is built
     "$CXX" "${FLAGS[@]}" -o "$OUT/$name" "$REPO/tests/fuzz/$name.cpp" "$@"
     g++ "${ASAN[@]}" -o "$OUT/$name-asan" "$REPO/tests/fuzz/$name.cpp" "$REPO/tests/fuzz/replay_main.cpp" "$@"
 }
@@ -31,12 +32,20 @@ build fuzz_parsers "$S/iptv/m3u.cpp" "$S/iptv/xtream.cpp" "$S/core/json.cpp" "$S
     "$S/core/hash.cpp" "$S/i18n/i18n.cpp" "$S/i18n/strings_en.cpp" "$S/i18n/strings_tr.cpp" "$S/platform/log.cpp" \
     "$S/platform/redact.cpp" "$S/platform/fs.cpp" "$S/platform/clock.cpp" "$S/network/http_policy.cpp" \
     "$S/player/mpv_log_filter.cpp" "$S/iptv/catalog.cpp" "$S/iptv/search_index.cpp"
-build fuzz_media "$S/iptv/xmltv.cpp" "$S/iptv/epg.cpp" "$S/iptv/stalker.cpp" "$S/iptv/mediabrowser.cpp" "$S/iptv/stremio.cpp" "$S/media/user_playlists.cpp" \
+build fuzz_media "$S/iptv/xmltv.cpp" "$S/iptv/epg.cpp" "$S/iptv/stalker.cpp" "$S/iptv/mediabrowser.cpp" "$S/iptv/stremio.cpp" "$S/iptv/stream_facts.cpp" "$S/iptv/archive_org.cpp" "$S/media/user_playlists.cpp" \
     "$S/platform/startup_state.cpp" "$S/storage/settings_store.cpp" "$S/storage/profile_store.cpp" \
     "$S/downloads/download_model.cpp" "$S/iptv/m3u.cpp" "$S/iptv/xtream.cpp" "$S/iptv/catalog.cpp" "$S/iptv/search_index.cpp" \
     "$S/core/json.cpp" "$S/core/utf8.cpp" "$S/core/url.cpp" "$S/core/hash.cpp" "$S/i18n/i18n.cpp" "$S/i18n/strings_en.cpp" \
     "$S/i18n/strings_tr.cpp" "$S/platform/log.cpp" "$S/platform/redact.cpp" "$S/platform/fs.cpp" "$S/platform/clock.cpp" \
-    "$S/player/display.cpp" "$S/player/protocols.cpp"
+    "$S/player/display.cpp" "$S/player/protocols.cpp" "$S/player/tracks.cpp" "$S/player/subtitle_style.cpp" "$S/player/audio_fx.cpp"
+build fuzz_subtitles "$S/player/subtitle_text.cpp" "$S/player/subtitle_files.cpp" "$S/player/external_subtitles.cpp" \
+    "$S/player/subtitle_layers.cpp" \
+    "$S/player/tracks.cpp" "$S/iptv/stream_quality.cpp" "$S/iptv/stremio.cpp" "$S/iptv/stream_facts.cpp" "$S/iptv/archive_org.cpp" "$S/iptv/m3u.cpp" "$S/iptv/xtream.cpp" \
+    "$S/iptv/catalog.cpp" "$S/iptv/search_index.cpp" "$S/iptv/episode_query.cpp" "$S/media/local_media.cpp" "$S/player/protocols.cpp" \
+    "$S/core/json.cpp" "$S/core/utf8.cpp" "$S/core/url.cpp" "$S/core/hash.cpp" "$S/core/format.cpp" \
+    "$S/i18n/i18n.cpp" "$S/i18n/strings_en.cpp" "$S/i18n/strings_tr.cpp" "$S/platform/log.cpp" \
+    "$S/platform/redact.cpp" "$S/platform/fs.cpp" "$S/platform/clock.cpp"
+build fuzz_hwdec "$S/player/hwdec/hwdec_core.cpp"
 # seeds: the protocol's own shapes
 seeds="$OUT/seeds-stalker"
 mkdir -p "$seeds"
@@ -80,9 +89,44 @@ stage=player
 skip=keyboard
 skip-starts=3
 failed=1' > "$seedsm/startup"
+seedss="$OUT/seeds-subtitles"; mkdir -p "$seedss"
+printf '1\r\n00:00:05,000 --> 00:00:08,000\r\nPijamal\xfd hasta ya\xf0\xfdz \xfeof\xf6re\r\n\r\n' > "$seedss/srt1254"
+printf '\xff\xfe1\x00\n\x000\x000\x00:\x000\x000\x00' > "$seedss/utf16"
+printf 'WEBVTT\n\n00:01.000 --> 00:02.000\n\xc5\x9eimdi\n' > "$seedss/vtt"
+printf '[Script Info]\nScriptType: v4.00+\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Merhaba\n' > "$seedss/ass"
+printf '{100}{200}Merhaba|d\xfcnya\r\n' > "$seedss/microdvd"
+# NG19: the formats FFmpeg reads itself, and picture subtitles (palette + pixels: see fuzz_subtitles.cpp)
+printf '\r\n<sami>\r\n<body><SYNC Start=1000><P>\xdeimdi\r\n<SYNC Start=2000><P>&nbsp;\r\n</body></sami>\r\n' > "$seedss/sami"
+printf '[INFORMATION]\n[TITLE]x\n[END INFORMATION]\n00:00:01.00,00:00:02.50\nMerhaba[br]d\xfcnya\n\n' > "$seedss/subviewer"
+printf '[10][25]Bir\n[30][45]Iki\n[50][65]Uc\n' > "$seedss/mpl2"
+printf '00:00:01:Bir\n00:00:03=Iki|satir\n0:00:05 Uc\n' > "$seedss/vplayer"
+printf 'Film.mkv\nFilm.sup\nFilm.en.idx\nFilm.en.sub\nFilm.de.IDX\nFilm.smi\nFilm.txt\n' > "$seedss/pictures"
+printf '\x00\x03\x08\x04\x00\x00\x00\x00\xff\xff\xff\xff\xff\x00\x00\x00\x80\x10\x10\x10\x00\x01\x02\x03\x01\x01\x02\x00' > "$seedss/picture"
+printf '%s' '{"subtitles":[{"id":"1","url":"https://s.example.com/a.srt","lang":"tur","m":"h"},{"id":"2","url":"ftp://x","lang":"eng","SubEncoding":"CP1254"}]}' > "$seedss/addon"
+printf '%s' 'Movie.2019.mkv
+Movie.2019.tr.srt
+movie.2019.EN.SDH.srt
+Movie.2019.Turkish.forced.ass
+V7 Test
+Test.Movie.2160p.WEB-DL.DV.HDR10.HEVC.DDP5.1.Atmos-GRP
+Test.Movie.2160p.mkv' > "$seedss/names"
+printf '%s' '# a link
+https://cdn.example.com/movie.m3u8' > "$seedss/strm"
+printf '%s' '{"response":{"docs":[{"identifier":"his_girl_friday","title":"His Girl Friday","year":"1940","description":"<p>A &amp; B</p>","licenseurl":"http://creativecommons.org/licenses/publicdomain/"}]}}' > "$seedss/ia-search"
+printf '%s' '{"metadata":{"title":"Sita","date":"2008","runtime":"1:22:00","subject":"animation; musical","licenseurl":"http://creativecommons.org/publicdomain/zero/1.0/"},"files":[{"name":"a_1080p.mp4","format":"h.264 MPEG4","size":"4428800000","height":"1080"},{"name":"subs/a_tr.srt","format":"SubRip"}]}' > "$seedss/ia-meta"
+printf '%s' 'catalog/movie/ia-popular/search=his%20girl&skip=50.json' > "$seedss/ia-plan"
+printf '%s' 'Kurtlar Vadisi 2. Sezon 5. B\xc3\xb6l\xc3\xbcm' > "$seedss/episode-query"
+printf '%s' '{"id":"m","resources":["catalog","stream"],"catalogs":[{"type":"movie","id":"s","extra":[{"name":"search","isRequired":true}]}]}' > "$seedss/manifest-search"
+seedsh="$OUT/seeds-hwdec"; mkdir -p "$seedsh"
+for sps in 67640028acd940780227e5c044000003000400000300c83c60c658 674d401feca02802dd80880000030008000003019078c18cb0 \
+           67640028acd94078044fde0220000003002000000643e2c5b2c0 676e0028a6cd940780227e5c0440000003004000000c83c60c6580; do
+    printf '%s' "$sps" | xxd -r -p > "$seedsh/sps-${sps:0:12}"
+done
+printf '\x00\x00\x00\x01\x67\x64\x00\x28\xac\xd9\x40\x78\x02\x27\xe5\xc0\x44\x00\x00\x00\x01\x65\x88\x84' > "$seedsh/au"
 rc=0
-for t in fuzz_stalker:seeds-stalker fuzz_redact:seeds-redact fuzz_keyboard: fuzz_paths:seeds-paths fuzz_parsers:seeds-parsers fuzz_media:seeds-media; do
+for t in fuzz_stalker:seeds-stalker fuzz_redact:seeds-redact fuzz_keyboard: fuzz_paths:seeds-paths fuzz_parsers:seeds-parsers fuzz_media:seeds-media fuzz_subtitles:seeds-subtitles fuzz_hwdec:seeds-hwdec; do
     name="${t%%:*}"; seed="${t#*:}"
+    [[ -n "${FUZZ_ONLY:-}" && "$name" != "$FUZZ_ONLY" ]] && continue
     corpus="$OUT/corpus-$name"; mkdir -p "$corpus"
     args=("$corpus")
     [[ -n "$seed" ]] && args+=("$OUT/$seed")

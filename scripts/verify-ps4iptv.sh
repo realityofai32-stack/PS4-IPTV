@@ -77,7 +77,7 @@ guard="$(scripts/test-credential-guard.sh 2>&1)"
 report $r '4 credential guard self-test' "$(tail -1 <<< "$guard")"
 
 # 5
-pkg="$(ls -t "$build"/IV0001-IPTV00002_*.pkg 2>/dev/null | head -1)"
+pkg="$(ls -t "$build"/IV0001-IPTV0000[23]_*.pkg 2>/dev/null | head -1)"   # NG25: Lite IPTV00002, Premium IPTV00003
 v="$(pkgtool pkg_validate "$pkg" 2>&1)"
 okc=$(grep -c '^\[OK\]' <<< "$v")
 bad=$(grep -E '^\[' <<< "$v" | grep -vc '^\[OK\]')
@@ -90,15 +90,16 @@ pkgtool pkg_extract --passcode 00000000000000000000000000000000 "$pkg" "$x" > /d
 uroot="$x/uroot"
 files="$(cd "$uroot" && find . -type f | sed 's|^\./||' | sort)"
 allowed="$(printf '%s\n' assets/cacert.pem assets/fonts/DejaVuSans.ttf assets/fonts/DroidSansFallback.ttf \
-    assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf assets/fonts/V7Subtitles.ttf eboot.bin sce_module/libSceFios2.prx \
-    sce_module/libc.prx sce_sys/about/right.sprx sce_sys/keystone | sort)"
+    assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf assets/fonts/V7Subtitles.ttf \
+    assets/fonts/InstrumentSerif-Regular.ttf eboot.bin sce_module/libSceFios2.prx \
+    sce_module/libc.prx sce_sys/about/right.sprx sce_sys/keystone LICENSE.txt NOTICE.txt SOURCE.txt | sort)"
 unexpected="$(comm -23 <(echo "$files") <(echo "$allowed") | tr '\n' ' ')"
 missing="$(comm -13 <(echo "$files") <(echo "$allowed") | tr '\n' ' ')"
 entries="$(pkgtool pkg_listentries "$pkg" 2>&1)"
 sfo=0; grep -q PARAM_SFO <<< "$entries" && grep -q ICON0_PNG <<< "$entries" && grep -q PIC1_PNG <<< "$entries" && sfo=1
 fonts=1
 for f in inter/Inter-Regular.ttf inter/Inter-SemiBold.ttf fonts-fallback/DejaVuSans.ttf fonts-fallback/DroidSansFallback.ttf \
-         fonts-subtitles/V7Subtitles.ttf; do
+         fonts-subtitles/V7Subtitles.ttf instrument-serif/InstrumentSerif-Regular.ttf; do
     cmp -s "$uroot/assets/fonts/$(basename "$f")" "third_party/$f" || fonts=0
 done
 [[ -z "$unexpected" && -z "$missing" && $sfo == 1 && $fonts == 1 ]] && r=PASS || r=FAIL

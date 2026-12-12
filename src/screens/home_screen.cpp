@@ -1,7 +1,7 @@
 // Home: top navigation, one cinematic hero for the most meaningful action, and rails of landscape cards.
 //
 //   navigation   [V7]  Home  Live TV  Movies  Series  Local Media ... (search)(favorites)(downloads)(settings)  clock
-//   hero         the most recent Continue Watching item: eyebrow, title, episode, progress, Resume / Details, all
+//   hero         the most recent Continue Watching item: title, episode, progress, Resume / Details, all
 //                over one full-bleed layer made from its poster (no separate poster tile). Without one: "What
 //                would you like to watch?" with the sections as buttons.
 //   rails        Continue Watching, Recently Watched, Favorites (data the app already has, nothing invented)
@@ -13,8 +13,7 @@
 //   1. the provider's real landscape backdrop (get_vod_info / get_series_info backdrop_path) when it loads and is
 //      usable (landscape, >= 640 x 300): full-bleed 1280 x 720, at ~42 % brightness (HERO_BACKDROP_TINT / _SHADE),
 //      the strong fade into the page on the left keeps the text readable
-//   2. otherwise the SHOWCASE: a subtle tint of the poster's own colour around the poster only (Backdrop::setAmbient,
-//      hero_art ambientArea: a core behind it, eased out to the left / above / below, never into the text) and the
+//   2. otherwise the SHOWCASE: the clean page (Backdrop::setPlain, a very faint light) and the
 //      portrait poster as a sharp framed object on the right (<= 560 px tall, never enlarged, rounded corners, a soft
 //      shadow, 94 % brightness) - the detail cover (cover_big / movie_image, series cover) when the provider has a
 //      different one, else the list image; under 300 texels tall it is omitted
@@ -42,6 +41,7 @@
 // show four cards and move by whole cards. At rest the first rail peeks out under the bottom fade.
 
 #include "common.h"
+#include "../app/source_switch.h"
 #include "../app/offline.h"
 #include "../images/hero_art.h"
 #include "../app/home_cards.h"
@@ -59,6 +59,7 @@ namespace {
 
     namespace L = layout::home;
 
+    const size_t NAV_SOURCE_CHARS = 14;   // NG28-FIX1: the source's name in the navigation (longer: cut with …)
     const int CW_MAX = 10;
     const int RECENT_MAX = 10;
     const int RECENT_LIVE_MAX = 4;
@@ -73,6 +74,7 @@ namespace {
 
     enum NavItem {
         NAV_HOME,
+        NAV_DISCOVER,
         NAV_LIVE,
         NAV_MOVIES,
         NAV_SERIES,
@@ -80,7 +82,8 @@ namespace {
         NAV_SEARCH,
         NAV_FAVORITES,
         NAV_DOWNLOADS,
-        NAV_SETTINGS
+        NAV_SETTINGS,
+        NAV_SOURCE      // NG28-FIX1: the active source's chip: the source selector
     };
 
     enum class RailKind {
@@ -167,24 +170,39 @@ namespace {
             topSolid->setVisibility(Visibility::Hidden);   // shown once the page has scrolled (see layoutPage)
             topFade->setVisibility(Visibility::Hidden);
 
-            std::vector<std::string> sections = {tr("nav.home")};
+            std::vector<screens::Section> sections = {screens::Section::Home};
             navIds = {NAV_HOME};
+            if (!playlist) {
+                sections.push_back(screens::Section::Discover);   // movies and series together (Movies / Series sources)
+                navIds.push_back(NAV_DISCOVER);
+            }
             if (s.profile.hasLive()) {
-                sections.push_back(tr("home.live_tv"));
+                sections.push_back(screens::Section::Live);
                 navIds.push_back(NAV_LIVE);
             }
             if (!playlist) {
-                sections.push_back(tr("home.movies"));
-                sections.push_back(tr("home.series"));
+                sections.push_back(screens::Section::Movies);
+                sections.push_back(screens::Section::Series);
                 navIds.push_back(NAV_MOVIES);
                 navIds.push_back(NAV_SERIES);
             }
-            sections.push_back(tr("home.local_media"));   // the console's own files, whatever the source
+            sections.push_back(screens::Section::Local);   // the console's own files, whatever the source
             navIds.push_back(NAV_LOCAL);
             for (int id: {NAV_SEARCH, NAV_FAVORITES, NAV_DOWNLOADS, NAV_SETTINGS}) {
                 navIds.push_back(id);
             }
-            nav = new ui::TopNav(sections, {ui::Icon::Search, ui::Icon::Favorites, ui::Icon::Downloads, ui::Icon::Settings});
+            screens::setNavSections(sections);   // every other page draws the same navigation
+            std::vector<ui::NavSection> tabs;
+            for (screens::Section sc: sections) {
+                tabs.push_back(screens::navEntry(sc));
+            }
+            // NG28-FIX1: the active source in the navigation of Home and of every page
+            ui::TopNav::setSource(sourceswitch::shortName(s.profile.name, NAV_SOURCE_CHARS),
+                                  sourceswitch::initials(s.profile.name));
+            nav = new ui::TopNav(tabs, tr("home.search"));
+            if (nav->hasSource()) {
+                navIds.push_back(NAV_SOURCE);
+            }
             nav->setCurrent(0);
             nav->setClock(clockx::localTime());
             add(nav);
@@ -337,6 +355,17 @@ namespace {
                         openNav(NAV_SETTINGS);
                     }
                     return;
+                case PadButton::R3:
+                    // NG16-FIX1: R3 on a Continue Watching item opens its movie / series page (X still resumes)
+                    if (!e.repeat && zone >= RAIL) {
+                        Rail &r = rails[(size_t) (zone - RAIL)];
+                        if (r.kind == RailKind::Continue && r.index < (int) r.items.size()
+                            && r.items[(size_t) r.index].kind == ItemKind::History
+                            && r.items[(size_t) r.index].history.type != ContentType::Live) {
+                            openRecent(r.items[(size_t) r.index].history);
+                        }
+                    }
+                    return;
                 case PadButton::Circle:
                     if (e.repeat) {
                         return;
@@ -361,33 +390,41 @@ namespace {
     private:
         // ------------------------------------------------------------------ building
         void buildHero() {
-            eyebrow = ui::label(page, "", theme::LABEL, L::TEXT_X, 0, ui::Weight::SemiBold, theme::accentText());
-            eyebrow->setMaxWidth(L::TEXT_W);
-            heroTitle = ui::label(page, "", theme::DISPLAY, L::TEXT_X, 0, ui::Weight::SemiBold, theme::textStrong());
+            heroEyebrow = ui::label(page, "", theme::LABEL, L::TEXT_X, 0, ui::Weight::SemiBold, theme::accentText());
+            heroEyebrow->setMaxWidth(L::TEXT_W);
+            heroTitle = ui::label(page, "", theme::HERO, L::TEXT_X, 0, ui::Weight::SemiBold, theme::textStrong());
             heroTitle->setMaxWidth(L::TEXT_W);
             heroTitle->setMaxLines(2);
-            heroSubtitle = ui::label(page, "", theme::BODY, L::TEXT_X, 0, ui::Weight::Regular, theme::textPrimary());
+            heroSubtitle = ui::label(page, "", theme::BODY + 2, L::TEXT_X, 0, ui::Weight::Regular, theme::textSecondary());
             heroSubtitle->setMaxWidth(L::TEXT_W);
             heroSubtitle->setMaxLines(2);
+            heroPlot = ui::label(page, "", theme::LABEL, L::TEXT_X, 0, ui::Weight::Regular, theme::textSecondary());
+            heroPlot->setMaxWidth(L::PLOT_W);
+            heroPlot->setMaxLines(3);
             heroMeta = ui::label(page, "", theme::LABEL, L::TEXT_X, 0, ui::Weight::Regular, theme::textSecondary());
             heroMeta->setMaxWidth(L::TEXT_W);
             const float barY = L::BUTTONS_Y - L::PROGRESS_TO_BUTTONS;
-            heroBar = new ui::ProgressBar(FloatRect(L::TEXT_X, barY, L::PROGRESS_W, theme::PROGRESS_H));
+            heroBar = new ui::ProgressBar(FloatRect(L::TEXT_X, barY, L::PROGRESS_W, L::PROGRESS_H));
             page->add(heroBar);
-            heroTime = ui::label(page, "", theme::CAPTION, L::TEXT_X + L::PROGRESS_W + 20,
-                                 barY + theme::PROGRESS_H / 2 - std::round(theme::CAPTION * 1.25f / 2),
-                                 ui::Weight::SemiBold, theme::textSecondary());
+            // the time row over the bar: "3:37 / 47:15" ........ "44 min left"
+            const float timeY = barY - L::TIME_TO_PROGRESS - 30;
+            heroTime = ui::label(page, "", theme::LABEL, L::TEXT_X, timeY, ui::Weight::Regular, theme::textSecondary());
+            heroLeft = ui::label(page, "", theme::LABEL, 0, timeY, ui::Weight::Regular, theme::textSecondary());
+            heroLeft->setAlign(ui::Align::Right, L::TEXT_X + L::PROGRESS_W);
             for (int i = 0; i < HERO_BUTTONS; i++) {
                 heroButtons[i] = new ui::Button("", FloatRect(0, L::BUTTONS_Y, L::SECONDARY_W, L::BUTTON_H), i == 0);
+                heroButtons[i]->setHero(true);   // NG22: v0.5.0's hero buttons
                 page->add(heroButtons[i]);
             }
+            // the hairline between the hero and the rails
+            ui::box(page, FloatRect(theme::SAFE_X, L::DIVIDER_Y, theme::CONTENT_W, 1), theme::divider(), 0);
         }
 
         void buildRail(Rail &r, float y) {
             r.y = y;
             const char *key = r.kind == RailKind::Continue ? "home.continue_watching"
                               : r.kind == RailKind::Recent ? "home.recently_watched" : "home.favorites";
-            r.heading = ui::label(page, tr(key), theme::HEADING - 2, theme::SAFE_X, y, ui::Weight::SemiBold);
+            r.heading = ui::label(page, tr(key), theme::HEADING, theme::SAFE_X, y, ui::Weight::SemiBold);
             r.layer = new RectangleShape(FloatRect(theme::SAFE_X, y + L::RAIL_HEADING_H, theme::CONTENT_W, L::CARD_H));
             r.layer->setFillColor(theme::none());
             page->add(r.layer);
@@ -426,10 +463,6 @@ namespace {
 
         static bool isUpNext(const HistoryEntry &h) {
             return homecards::isUpNext(h);
-        }
-
-        static std::string timeLine(const HistoryEntry &h) {
-            return h.duration > 0 ? fmt::clock(h.position) + " / " + fmt::clock(h.duration) : fmt::clock(h.position);
         }
 
         void rebuildRows() {
@@ -573,39 +606,47 @@ namespace {
                 c.image = image;
                 c.live = live;
                 c.root = ui::box(r.layer, FloatRect((float) i * (L::CARD_W + L::CARD_GAP), 0, L::CARD_W, L::CARD_H),
-                                 theme::card(), theme::RADIUS);
+                                 theme::none(), theme::RADIUS);
+                // the focused surface: a little larger than the card, with the accent ring (hidden at rest)
                 const float g = L::CARD_RING_GAP;
-                c.ring = ui::box(c.root, FloatRect(-g, -g, L::CARD_W + 2 * g, L::CARD_H + 2 * g), theme::none(),
-                                 theme::RADIUS + g);
+                c.ring = ui::box(c.root, FloatRect(-g, -g, L::CARD_W + 2 * g, L::CARD_H + 2 * g), theme::focus(),
+                                 theme::RADIUS + 2);
                 c.ring->setOutlineColor(theme::accent());
-                c.ring->setOutlineThickness(theme::FOCUS_BORDER);
+                c.ring->setOutlineThickness(theme::FOCUS_RING);
                 c.ring->setVisibility(Visibility::Hidden);
                 const FloatRect art(0, 0, L::CARD_ART_W, L::CARD_H);
                 if (live) {
                     // the logo whole, centred in a neutral area (never cropped, never stretched into artwork)
-                    c.logo = new ui::LogoView(art, theme::DISPLAY, L::CARD_LOGO_PAD, 1.6f);
-                    c.logo->setCornersRadius(theme::RADIUS);
+                    c.logo = new ui::LogoView(art, theme::HEADING, L::CARD_LOGO_PAD, 1.6f);
+                    c.logo->setCornersRadius(theme::RADIUS_SMALL);
                     c.root->add(c.logo);
                 } else {
-                    // the whole poster at the size of its texture (ui/image_fit.h Poster: no 16:9 crop)
-                    c.poster = new ui::PosterView(art, theme::LABEL);
-                    c.poster->setCornersRadius(theme::RADIUS);
+                    // the whole poster, drawn smaller than its texture (ui/image_fit.h Poster: never enlarged)
+                    c.poster = new ui::PosterView(art, theme::CAPTION);
+                    c.poster->setCornersRadius(theme::RADIUS_SMALL);
                     c.root->add(c.poster);
                 }
                 const float tx = L::CARD_TEXT_X;
-                float ty = L::CARD_PAD - 4;
-                c.title = ui::label(c.root, title, theme::BODY, tx, ty, ui::Weight::SemiBold, theme::textPrimary());
+                // title, one line of what to watch ("S4 E2 · Next episode", "Movie · 1 h 9 min left"), the progress:
+                // centred on the thumbnail
+                c.title = ui::label(c.root, title, theme::BODY, tx, 0, ui::Weight::SemiBold, theme::textPrimary());
                 c.title->setMaxWidth(L::CARD_TEXT_W);
-                c.title->setMaxLines(2);
-                ty += c.title->height() + 8;
-                c.meta = ui::label(c.root, second, theme::LABEL, tx, ty, ui::Weight::Regular, theme::textSecondary());
+                c.title->setMaxLines(1);
+                std::string line = second;
+                if (!third.empty()) {
+                    line += (line.empty() ? "" : "  \xC2\xB7  ") + third;
+                }
+                c.meta = ui::label(c.root, line, theme::LABEL, tx, 0, ui::Weight::Regular, theme::textSecondary());
                 c.meta->setMaxWidth(L::CARD_TEXT_W);
-                ty += second.empty() ? 0 : c.meta->height() + 4;
-                c.detail = ui::label(c.root, third, theme::CAPTION, tx, ty, ui::Weight::Regular, theme::textMuted());
-                c.detail->setMaxWidth(L::CARD_TEXT_W);
+                c.detail = ui::label(c.root, "", theme::CAPTION, tx, 0, ui::Weight::Regular, theme::textMuted());
+                const float textH = c.title->height() + 12 + c.meta->height() + (progress > 0 ? 24 + 4 : 0);
+                float ty = std::round((L::CARD_H - textH) / 2);
+                c.title->setPosition(tx, ty);
+                ty += c.title->height() + 12;
+                c.meta->setPosition(tx, ty);
+                ty += c.meta->height() + 24;
                 if (progress > 0) {
-                    c.bar = new ui::ProgressBar(FloatRect(tx, L::CARD_H - L::CARD_PAD - theme::PROGRESS_H, L::CARD_TEXT_W,
-                                                          theme::PROGRESS_H));
+                    c.bar = new ui::ProgressBar(FloatRect(tx, ty, L::CARD_BAR_W, L::PROGRESS_H));
                     c.bar->setFraction(progress);
                     c.root->add(c.bar);
                 }
@@ -654,25 +695,23 @@ namespace {
         void bindHero() {
             heroBar->setVisibility(Visibility::Hidden);
             heroTime->setText("");
+            heroLeft->setText("");
+            heroMeta->setText("");
             if (hero) {
                 const HistoryEntry &h = *hero;
-                eyebrow->setText(tr("home.continue_watching"));
+                // design-references/home.webp: "Continue watching" / the title / the episode / where it stopped
+                heroEyebrow->setText(tr(isUpNext(h) ? "home.up_next" : "home.continue_watching"));
                 heroTitle->setText(titleOf(h));
-                heroSubtitle->setText(h.type == ContentType::Series ? episodeLine(h) : "");
-                if (isUpNext(h)) {
-                    // the series' next episode, not started yet: no progress to show
-                    heroMeta->setText(tr("home.kind_series") + "   \xC2\xB7   " + tr("home.up_next"));
-                } else {
-                    std::string left = fmt::remaining(h.position, h.duration);
-                    heroMeta->setText(tr(h.type == ContentType::Series ? "home.kind_series" : "home.kind_movie")
-                                      + (left.empty() ? "" : "   \xC2\xB7   " + left));
+                heroSubtitle->setText(h.type == ContentType::Series ? episodeLine(h) : tr("home.kind_movie"));
+                if (!isUpNext(h) && h.duration > 0) {
+                    heroTime->setText(fmt::clock(h.position) + " / " + fmt::clock(h.duration));
+                    heroLeft->setText(fmt::remaining(h.position, h.duration));
                     heroBar->setFraction(std::max(0.02f, (float) progress::fraction(h.position, h.duration)));
                     heroBar->setVisibility(Visibility::Visible);
-                    heroTime->setText(timeLine(h));
                 }
                 heroIds = {HERO_RESUME, HERO_DETAILS};
             } else {
-                eyebrow->setText(tr("app.name"));
+                heroEyebrow->setText("");
                 heroTitle->setText(tr("home.hero_start_title"));
                 bool media = !app.session().profile.hasLive();   // media servers / add-ons
                 heroSubtitle->setText(tr(playlist ? "home.hero_start_text_playlist"
@@ -688,30 +727,17 @@ namespace {
             }
             heroCount = (int) heroIds.size();
             requestHeroInfo();
-            // the text stack hangs above the buttons (they keep their line): meta, episode, title, eyebrow
-            float y = hero ? L::BUTTONS_Y - L::PROGRESS_TO_BUTTONS - 22 : L::BUTTONS_Y - 40;
-            if (!heroMeta->getText().empty()) {
-                y -= heroMeta->height();
-                heroMeta->setPosition(L::TEXT_X, y);
-                y -= 6;
-            }
-            if (!heroSubtitle->getText().empty()) {
-                y -= heroSubtitle->height();
-                heroSubtitle->setPosition(L::TEXT_X, y);
-                y -= 8;
-            }
-            y -= heroTitle->height();
-            heroTitle->setPosition(L::TEXT_X, y);
-            y -= 6 + eyebrow->height();
-            eyebrow->setPosition(L::TEXT_X, y);
+            layoutHeroText();
             float x = L::TEXT_X;
             for (int i = 0; i < HERO_BUTTONS; i++) {
                 bool shown = i < heroCount;
                 heroButtons[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden);
                 if (shown) {
-                    float w = i == 0 && hero ? L::RESUME_W : L::SECONDARY_W;
-                    heroButtons[i]->setWidth(w);
                     heroButtons[i]->setText(heroButtonText(i));
+                    heroButtons[i]->setIcon(hero && i == 0 ? ui::Pict::Play : ui::Pict::None);
+                    const float w0 = i == 0 && hero ? L::RESUME_W : L::SECONDARY_W;   // NG22: v0.5.0's widths
+                    heroButtons[i]->setWidth(w0);
+                    const float w = heroButtons[i]->getSize().x;   // wider only for a caption that needs it
                     heroButtons[i]->setPrimary(i == 0);
                     heroButtons[i]->setPosition(x, L::BUTTONS_Y);
                     x += w + L::BUTTON_GAP;
@@ -720,14 +746,56 @@ namespace {
             bindHeroImages();
         }
 
+        // the text stack hangs above the buttons (they keep their line): [meta | time row], episode, title, eyebrow
+        void layoutHeroText() {
+            float y;
+            if (!heroTime->getText().empty()) {
+                y = heroTime->getPosition().y - 34;
+            } else if (!heroMeta->getText().empty()) {
+                y = L::BUTTONS_Y - 40 - heroMeta->height();
+                heroMeta->setPosition(L::TEXT_X, y);
+                y -= 22;
+            } else {
+                y = L::BUTTONS_Y - 44;
+            }
+            heroPlot->setText("");   // the design shows no synopsis on Home (the details page has it)
+            if (!heroSubtitle->getText().empty()) {
+                y -= heroSubtitle->height();
+                heroSubtitle->setPosition(L::TEXT_X, y);
+                y -= 10;
+            }
+            // one line at the hero size; a title that needs two lines is set smaller
+            heroTitle->setCharSize(theme::HERO);
+            heroTitle->setMaxLines(2);
+            if (heroTitle->height() > heroTitle->lineHeight() * 1.5f) {
+                heroTitle->setCharSize(theme::DISPLAY);
+            }
+            y -= heroTitle->height();
+            heroTitle->setPosition(L::TEXT_X, y);
+            y -= 4;
+            if (!heroEyebrow->getText().empty()) {
+                y -= heroEyebrow->height();
+                heroEyebrow->setPosition(L::TEXT_X, y);
+            }
+        }
+
+        std::string heroPlotText() const {
+            if (hero->type == ContentType::Series) {
+                auto info = app.vod().seriesInfo(hero->seriesId);
+                return info ? info->series.plot : "";
+            }
+            auto info = app.vod().movieInfo(hero->id);
+            return info ? info->plot : "";
+        }
+
         std::string heroButtonText(int i) const {
             if (hero) {
                 if (i != 0) {
                     return tr("home.hero_details");
                 }
-                return "\xE2\x96\xB6  " + (isUpNext(*hero) ? tr("home.hero_play_next", {fmt::episodeCode(hero->season,
-                                                                                                       hero->episode)})
-                                                         : tr("home.hero_resume_at", {fmt::clock(hero->position)}));
+                // NG22: where it resumes, as v0.5.0 said it
+                return isUpNext(*hero) ? tr("home.hero_play_next", {fmt::episodeCode(hero->season, hero->episode)})
+                                       : tr("home.hero_resume_at", {fmt::clock(hero->position)});
             }
             switch (heroIds[(size_t) i]) {
                 case HERO_LIVE:
@@ -765,7 +833,9 @@ namespace {
         // the hero's real landscape backdrop: backdrop_path of the item's get_vod_info / get_series_info, when the
         // provider sends one and the response is cached ("" otherwise: the poster is used)
         std::string heroBackdropUrl() const {
-            if (!hero) {
+            // the V7 design (design-references/home.webp) shows the framed poster on the plain page, never a
+            // full-bleed backdrop: none is asked for
+            if (!hero || true) {
                 return "";
             }
             if (hero->type == ContentType::Movie) {
@@ -797,14 +867,13 @@ namespace {
             }
         }
 
-        // the showcase poster: a soft shadow, the poster (rounded like the poster tiles), a thin frame
+        // the showcase poster: its edge light and shadow (one texture), the poster (rounded like the poster tiles), a thin frame
         void buildShowcase() {
             showcase = new RectangleShape(FloatRect(0, 0, 1, 1));
             showcase->setFillColor(theme::none());
+            heroLight = new ui::AmbientLight();   // around the poster, with its shadow
+            page->add(heroLight);
             page->add(showcase);
-            showcaseShadow = ui::box(showcase, FloatRect(0, L::SHOWCASE_SHADOW_Y, 1, 1),
-                                     theme::withAlpha(theme::videoBackground(), (uint8_t) L::SHOWCASE_SHADOW_ALPHA),
-                                     L::SHOWCASE_RADIUS + 4);
             showcaseImage = new RectangleShape(FloatRect(0, 0, 1, 1));
             showcaseImage->setCornersRadius(L::SHOWCASE_RADIUS);
             showcaseImage->setCornerPointCount(8);
@@ -896,6 +965,7 @@ namespace {
                 requestImages();   // the backdrop failed / turned out unusable: ask for the poster instead
             }
             showcaseShown = {};
+            heroLight->hide();
             if (!h.art) {
                 backdrop->set(nullptr, Vector2i(), ui::Backdrop::Art::Landscape);
                 showcase->setVisibility(Visibility::Hidden);
@@ -909,7 +979,7 @@ namespace {
                 logHeroArt(h);
                 return;
             }
-            // the showcase: the poster as a sharp object on the right, a subtle tint of its colour around it only
+            // the showcase: the poster as a sharp framed object on the right, on the clean page
             const ImageVariant &v = h.art->at(0);
             showcaseShown = images::hero::showcase(v.size.x, v.size.y);
             if (!showcaseShown.shown) {
@@ -918,13 +988,9 @@ namespace {
                 logHeroArt(h);
                 return;
             }
-            const Color page = theme::background();
-            images::hero::Rgb amb = images::hero::ambient({h.art->average.r, h.art->average.g, h.art->average.b},
-                                                          {(float) page.r, (float) page.g, (float) page.b});
-            images::hero::AmbientArea area = images::hero::ambientArea(showcaseShown);
-            backdrop->setAmbient(Color((uint8_t) amb.r, (uint8_t) amb.g, (uint8_t) amb.b, 255),
-                                 FloatRect(area.coreX - L::BACKDROP_X, area.coreY, area.coreW, area.coreH), area.fadeLeft,
-                                 area.fadeRight, area.fadeY);
+            backdrop->setPlain();
+            heroLight->show(FloatRect(showcaseShown.x, showcaseShown.y, showcaseShown.w, showcaseShown.h),
+                            L::SHOWCASE_RADIUS, h.art->edges);
             if (showcaseTexture != v.texture) {
                 showcaseImage->setTexture(v.texture.get(), true);
                 showcaseTexture = v.texture;   // kept alive while it is shown
@@ -935,7 +1001,6 @@ namespace {
             showcase->setPosition(showcaseShown.x, showcaseShown.y);
             showcaseImage->setSize(w, hh);
             showcaseImage->setCornersRadius(L::SHOWCASE_RADIUS);
-            showcaseShadow->setSize(w, hh);
             showcaseFrame->setSize(w, hh);
             showcase->setVisibility(Visibility::Visible);
             logHeroArt(h);
@@ -1119,6 +1184,9 @@ namespace {
                     zone = HERO;
                     refresh();
                     return;
+                case NAV_DISCOVER:
+                    app.push(screens::makeDiscover(app));
+                    return;
                 case NAV_LIVE:
                     app.push(screens::makeLive(app));
                     return;
@@ -1139,6 +1207,9 @@ namespace {
                     return;
                 case NAV_DOWNLOADS:
                     app.push(screens::makeDownloads(app));
+                    return;
+                case NAV_SOURCE:
+                    app.push(screens::makeSourceSwitcher(app));
                     return;
                 default:
                     app.push(screens::makeSettings(app));
@@ -1166,7 +1237,7 @@ namespace {
         // copy from the disk, offline the downloaded episodes; the player completes it when the catalog arrives).
         void resume(const HistoryEntry &h) {
             VodItem it = itemOf(h);
-            offline::preferLocal(app.downloads(), it, app.session().profile.id);   // a downloaded copy plays from the disk
+            offline::preferLocal(app.downloads(), it, iptv::libraryIdOf(app.session().profile));   // a downloaded copy plays from the disk
             if (h.type == ContentType::Series) {
                 app.push(screens::playSeriesEpisode(app, it, true));
                 return;
@@ -1250,8 +1321,12 @@ namespace {
             heroIndex = std::min(heroIndex, std::max(0, heroCount - 1));
             nav->setFocus(zone == NAV ? navIndex : -1);
             if (zone == NAV && navIndex >= nav->sectionCount()) {
-                static const char *names[] = {"home.search", "home.favorites", "home.downloads", "home.settings"};
-                nav->setIconCaption(tr(names[navIndex - nav->sectionCount()]));
+                static const char *names[] = {"home.search", "home.favorites", "home.downloads", "home.settings",
+                                              "home.switch_source"};
+                const int name = navIndex - nav->sectionCount();
+                if (name >= 0 && name < (int) (sizeof(names) / sizeof(names[0]))) {
+                    nav->setIconCaption(tr(names[name]));
+                }
             }
             for (int i = 0; i < heroCount; i++) {
                 heroButtons[i]->setFocused(zone == HERO && i == heroIndex);
@@ -1294,8 +1369,7 @@ namespace {
         // focused: a raised neutral surface, the accent ring around the card, the artwork at full brightness and
         // brighter text. Nothing is scaled: the poster stays at its texture's size (sharp).
         static void focusCard(Card &c, bool f) {
-            c.root->setFillColor(f ? theme::focusNeutral() : theme::card());
-            c.ring->setOutlineColor(theme::accent());
+            // no box at rest: artwork and text on the page; focused: the tinted surface with the accent ring
             c.ring->setVisibility(f ? Visibility::Visible : Visibility::Hidden);
             if (c.poster) {
                 c.poster->setDimmed(!f);
@@ -1312,6 +1386,10 @@ namespace {
             if (zone >= RAIL) {
                 const Rail &r = rails[(size_t) (zone - RAIL)];
                 target = std::max(0.0f, r.y + L::RAIL_HEADING_H + L::CARD_H - L::VIEW_BOTTOM);
+            }
+            if ((zone >= RAIL) != heroCompact) {
+                heroCompact = zone >= RAIL;
+                layoutHeroText();
             }
             scrollTarget = target;
             if (!ui::smoothScrolling()) {
@@ -1332,6 +1410,11 @@ namespace {
             bool resumeAction = cw || (zone == HERO && hero && heroIndex == 0);
             h.push_back({A::Confirm, tr(resumeAction ? "common.resume" : "common.open")});
             if (cw) {
+                const Rail &r = rails[(size_t) (zone - RAIL)];
+                if (r.index < (int) r.items.size() && r.items[(size_t) r.index].kind == ItemKind::History
+                    && r.items[(size_t) r.index].history.type != ContentType::Live) {
+                    h.push_back({A::OpenDetails, tr("home.hero_details")});
+                }
                 h.push_back({A::Remove, tr("home.cw_remove")});
             } else if (recent) {
                 h.push_back({A::Remove, tr("home.recent_remove")});   // DS4 Square / keyboard Del (input_actions)
@@ -1351,11 +1434,15 @@ namespace {
         ui::TopNav *nav;
         std::vector<int> navIds;
         ui::Backdrop *backdrop;
-        ui::Label *eyebrow = nullptr;
+        ui::Label *heroEyebrow = nullptr;     // "Continue watching" / "Up next" in the accent
         ui::Label *heroTitle = nullptr;
         ui::Label *heroSubtitle = nullptr;
+        ui::Label *heroTime = nullptr;        // "3:37 / 47:15" over the bar
+        ui::Label *heroLeft = nullptr;        // "44 min left" at the bar's right end
         ui::Label *heroMeta = nullptr;
-        ui::Label *heroTime = nullptr;
+        ui::AmbientLight *heroLight = nullptr;
+        ui::Label *heroPlot = nullptr;
+        bool heroCompact = false;   // a rail has the focus: no synopsis
         ui::ProgressBar *heroBar = nullptr;
         ui::Button *heroButtons[HERO_BUTTONS] = {nullptr, nullptr, nullptr};
         std::vector<int> heroIds;
@@ -1367,7 +1454,6 @@ namespace {
         const void *heroArtLogged = nullptr;
         std::string heroArtKey;           // what the last hero art log line described
         RectangleShape *showcase = nullptr;        // the showcase poster: shadow, image, frame
-        RectangleShape *showcaseShadow = nullptr;
         RectangleShape *showcaseImage = nullptr;
         RectangleShape *showcaseFrame = nullptr;
         std::shared_ptr<c2d::Texture> showcaseTexture;

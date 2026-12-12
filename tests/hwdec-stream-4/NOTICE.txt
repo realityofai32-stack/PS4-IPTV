@@ -1,0 +1,26 @@
+V7 HWDIAG STREAM-4 / HWDG00008. Application GPL-3.0-only (LICENSE.txt).
+Queue/decoder/memory sequence and ABI derive from asp11edgr/XCloud4's
+GPL-3.0-only h264_demo.c and videodec2_abi.h; attribution remains in source.
+https://github.com/asp11edgr/XCloud4/blob/main/src/video/h264_demo.c
+Same SDL/Piglet initialization as the physically passing HWDG00004.
+AVC PictureInfo declaration adapted from shadPS4, Copyright2024-2026 shadPS4
+Emulator Project, GPL-2.0-or-later, combined underGPL3. No metadata offset guessed.
+https://github.com/shadps4-emu/shadPS4/blob/main/src/core/libraries/videodec/videodec2.h
+SHA-256 uses installed mbedTLS, Copyright2006-2018 Arm Limited, Apache2.0;
+full Apache license in APACHE-2.0.txt. SDL2 retains its upstream notices.
+No unlicensed ps4-cast or PolyForm stremio implementation is incorporated.
+
+Movie content: Sintel / Durian Open Movie, copyright Blender Foundation,
+https://durian.blender.org/ ; Creative Commons Attribution3.0:
+https://creativecommons.org/licenses/by/3.0/
+Official license: https://durian.blender.org/sharing/
+Source: https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4
+Adaptation: 30-second excerpt6..36, re-encoded High4.1/ref4/B3/CABAC/BT.709,
+without audio; original movie footage retained, reference hashes generated.
+Movie credit attribution does not imply Blender Foundation endorsement.
+Film media is separately licensed from the GPL application. No website logos
+or trademarks were added. Source checksum/encoding provenance are preserved.
+
+Crop-check correction follows physical13.02 metadata (8 native pixels versus4 raw SPS chroma units). Previous source/checkpoint is preserved.
+
+STREAM-4 separates a short closed-GOP pixel test from sustained metadata-only decoding, and adds explicit shutdown-only mode. All movie bytes, SHA references, native ABI and decoder/profile settings match STREAM-2.

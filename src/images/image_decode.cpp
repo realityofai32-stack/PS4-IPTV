@@ -6,6 +6,8 @@
 #include "image_decode.h"
 // declarations only: the implementation is compiled into libcross2d (and into the host test binary)
 #include "cross2d/skeleton/stb_image.h"
+// NG28: still WebP (libwebp 1.6.0's decoder, third_party/libwebp: BSD-3-Clause)
+#include "src/webp/decode.h"
 
 namespace images {
 
@@ -14,6 +16,62 @@ namespace images {
 
         bool has(const std::string &b, size_t at, const char *sig, size_t n) {
             return b.size() >= at + n && memcmp(b.data() + at, sig, n) == 0;
+        }
+    }
+
+    namespace {
+        const char *webpStatus(VP8StatusCode c) {
+            switch (c) {
+                case VP8_STATUS_OUT_OF_MEMORY: return "out of memory";
+                case VP8_STATUS_INVALID_PARAM: return "invalid parameter";
+                case VP8_STATUS_BITSTREAM_ERROR: return "bitstream error";
+                case VP8_STATUS_UNSUPPORTED_FEATURE: return "unsupported feature";
+                case VP8_STATUS_SUSPENDED: return "suspended";
+                case VP8_STATUS_USER_ABORT: return "aborted";
+                case VP8_STATUS_NOT_ENOUGH_DATA: return "not enough data";
+                default: return "error";
+            }
+        }
+
+        // NG28: a still WebP (lossy, lossless, with or without alpha) into straight RGBA. The size comes from the
+        // header first: nothing is allocated for an image above the limit. The pixels are decoded straight into
+        // out.rgba (no second buffer). libwebp keeps no global error state, so decodes run in parallel (no lock);
+        // its one-time set-up of the SIMD functions is guarded inside the library (WEBP_USE_THREAD).
+        bool decodeWebp(const std::string &bytes, Image &out, std::string *error, int maxDimension) {
+            const auto *data = (const uint8_t *) bytes.data();
+            WebPBitstreamFeatures features;
+            const VP8StatusCode st = WebPGetFeatures(data, bytes.size(), &features);
+            if (st != VP8_STATUS_OK) {
+                if (error) {
+                    *error = std::string("image header: WebP ") + webpStatus(st);
+                }
+                return false;
+            }
+            if (features.has_animation) {
+                if (error) {
+                    *error = "unsupported image format: animated WebP";
+                }
+                return false;
+            }
+            const int limit = std::min(maxDimension, MAX_DIMENSION);
+            const int w = features.width, h = features.height;
+            if (w <= 0 || h <= 0 || w > limit || h > limit) {
+                if (error) {
+                    *error = "image dimensions out of range: " + std::to_string(w) + "x" + std::to_string(h);
+                }
+                return false;
+            }
+            std::vector<uint8_t> px((size_t) w * (size_t) h * 4);
+            if (WebPDecodeRGBAInto(data, bytes.size(), px.data(), px.size(), w * 4) == nullptr) {
+                if (error) {
+                    *error = "image decode: WebP data is damaged or incomplete";
+                }
+                return false;
+            }
+            out.w = w;
+            out.h = h;
+            out.rgba.swap(px);
+            return true;
         }
     }
 
@@ -37,7 +95,7 @@ namespace images {
     }
 
     bool decodable(Format f) {
-        return f == Format::Png || f == Format::Jpeg || f == Format::Gif || f == Format::Bmp;
+        return f == Format::Png || f == Format::Jpeg || f == Format::Gif || f == Format::Bmp || f == Format::Webp;
     }
 
     const char *formatName(Format f) {
@@ -87,6 +145,9 @@ namespace images {
                 *error = "image too large";
             }
             return false;
+        }
+        if (f == Format::Webp) {
+            return decodeWebp(bytes, out, error, maxDimension);
         }
         std::lock_guard<std::mutex> lock(g_stbMutex);
         const auto *data = (const stbi_uc *) bytes.data();
@@ -195,6 +256,49 @@ namespace images {
     Image prepare(const Image &src, int boxW, int boxH) {
         Size s = fitInside(src.w, src.h, boxW, boxH, false);
         return resizeArea(src, s.w, s.h);
+    }
+
+    EdgeColors edgeColors(const Image &img) {
+        EdgeColors out;
+        if (!img.valid()) {
+            return out;
+        }
+        constexpr int N = EdgeColors::PARTS;
+        // a rectangle's mean, at most about 24 x 24 points of it
+        auto mean = [&img](int x0, int y0, int x1, int y1) {
+            x1 = std::min(img.w, std::max(x0 + 1, x1));
+            y1 = std::min(img.h, std::max(y0 + 1, y1));
+            x0 = std::min(x0, x1 - 1);
+            y0 = std::min(y0, y1 - 1);
+            const int stepX = std::max(1, (x1 - x0) / 24), stepY = std::max(1, (y1 - y0) / 24);
+            double sum[3] = {0, 0, 0}, weight = 0;
+            for (int y = y0; y < y1; y += stepY) {
+                for (int x = x0; x < x1; x += stepX) {
+                    const uint8_t *p = &img.rgba[((size_t) y * (size_t) img.w + (size_t) x) * 4];
+                    for (int c = 0; c < 3; c++) {
+                        sum[c] += (double) p[c] * p[3];
+                    }
+                    weight += p[3];
+                }
+            }
+            Average a;
+            if (weight > 0) {
+                a.r = (float) (sum[0] / weight);
+                a.g = (float) (sum[1] / weight);
+                a.b = (float) (sum[2] / weight);
+            }
+            return a;
+        };
+        const int dx = std::max(1, img.w * 8 / 100), dy = std::max(1, img.h * 8 / 100);
+        for (int i = 0; i < N; i++) {
+            const int xa = (int) ((long) img.w * i / N), xb = (int) ((long) img.w * (i + 1) / N);
+            const int ya = (int) ((long) img.h * i / N), yb = (int) ((long) img.h * (i + 1) / N);
+            out.top[i] = mean(xa, 0, xb, dy);
+            out.bottom[i] = mean(xa, img.h - dy, xb, img.h);
+            out.left[i] = mean(0, ya, dx, yb);
+            out.right[i] = mean(img.w - dx, ya, img.w, yb);
+        }
+        return out;
     }
 
     Average averageColor(const Image &img) {

@@ -95,8 +95,32 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         stremio::parseMovieMeta(in, mi);
         iptv::SeriesInfo si;
         stremio::parseSeriesMeta(in, si);
+        stremio::MetaPlay play;
+        if (stremio::parseMetaPlay(in, play) && play.inlineStreams.size() > stremio::MAX_INLINE_VIDEOS) {
+            __builtin_trap();
+        }
+        streamfacts::HlsMaster hls;
+        if (streamfacts::parseHls(in, hls)) {
+            // the limit is always a playable variant's bandwidth, or 0 when none is
+            for (double limit: {0.0, 5.0}) {
+                int best = streamfacts::bestVariant(hls, limit);
+                int64_t bits = streamfacts::variantLimit(hls, limit);
+                if (best < -1 || best >= (int) hls.variants.size() || (best < 0) != (bits == 0)
+                    || (best >= 0 && streamfacts::variantFit(hls.variants[(size_t) best]) == 0)) {
+                    __builtin_trap();
+                }
+            }
+        }
+        streamfacts::checkOf(206, in, 1, in);
         stremio::Streams streams;
         if (stremio::parseStreams(in, streams)) {
+            for (const auto &p: streams.playable) {
+                for (const auto &h: p.headers) {   // a header can never carry another one
+                    if (!streamfacts::headerAllowed(h.first, h.second) || h.second.find('\n') != std::string::npos) {
+                        __builtin_trap();
+                    }
+                }
+            }
             for (const auto &p: streams.playable) {
                 // only direct http(s) addresses are ever playable (no torrent, no YouTube page, no magnet)
                 REQUIRE(p.url.compare(0, 7, "http://") == 0 || p.url.compare(0, 8, "https://") == 0);

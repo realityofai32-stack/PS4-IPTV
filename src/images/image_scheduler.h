@@ -4,7 +4,9 @@
 // prefetch window) every time the selection moves. want() replaces the queue, so images that scrolled
 // away before their turn are never fetched. At most maxInFlight loads run at once; a URL is never queued
 // or loaded twice. Failures are remembered: permanent ones (404, not an image) for the session,
-// network errors until retryAfter seconds have passed.
+// network errors (NG28) first briefly - quickRetries[0], [1], ... seconds - then retryAfter seconds each time.
+// NG28: retryFailed() (a catalog's Refresh) lets every failed image be tried once more; unwanted() names loads
+// in flight the screen no longer asks for, and cancel() frees their place.
 
 #ifndef PS4IPTV_IMAGES_IMAGE_SCHEDULER_H
 #define PS4IPTV_IMAGES_IMAGE_SCHEDULER_H
@@ -21,9 +23,10 @@ namespace images {
     public:
 
         struct Config {
-            int maxInFlight = 2;
-            size_t maxQueue = 40;
-            double retryAfter = 120;   // seconds, after a network error
+            int maxInFlight = 3;       // NG28: 3 (was 2); the app has 6 workers (app.cpp)
+            size_t maxQueue = 48;      // NG28: 48 (was 40): the cells on screen and two rows of prefetch
+            double retryAfter = 120;   // seconds, after a network error once the quick retries are used
+            std::vector<double> quickRetries = {2, 10, 60};   // NG28: seconds after the 1st, 2nd, 3rd network error
         };
 
         enum class State {
@@ -59,6 +62,19 @@ namespace images {
         // forget everything except loads in flight (cache cleared)
         void reset();
 
+        // NG28: every failed image may be tried again (the next want() queues it); its retry count starts over.
+        // Returns how many there were.
+        int retryFailed();
+
+        // NG28: loads in flight that are not in `urls` (what the screen wants now)
+        std::vector<std::string> unwanted(const std::vector<std::string> &urls) const;
+
+        // NG28: a load in flight was cancelled: its place is free and it may be wanted again (no failure kept)
+        void cancel(const std::string &url);
+
+        // NG28: network failures of this image so far (0 once it loaded)
+        int failures(const std::string &url) const;
+
         int inFlight() const { return loading; }
 
         size_t queued() const { return queue.size(); }
@@ -68,6 +84,7 @@ namespace images {
         struct Item {
             State state = State::Unknown;
             double retryAt = 0;   // Failed: may be queued again after this time (< 0: never)
+            int failures = 0;     // NG28: network failures in a row
         };
 
         Config cfg;

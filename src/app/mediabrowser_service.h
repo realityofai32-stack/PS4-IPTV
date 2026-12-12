@@ -47,6 +47,11 @@ public:
     // the address a movie / episode plays from ("" when the source is not signed in: offline)
     std::string streamUrl(const iptv::Profile &profile, const std::string &itemId) const;
 
+    // the subtitle files the server keeps next to an item's video (one details request when a file plays). The
+    // callback runs on the main thread, also with an empty list (not signed in, a failed request: logged only).
+    CancelToken externalSubtitles(const iptv::Profile &profile, const std::string &itemId,
+                                  std::function<void(std::vector<mediabrowser::ExternalSubtitle> &)> callback);
+
     // tells the server what plays (fire and forget; nothing when not signed in). playSessionId: one per playback.
     void report(const iptv::Profile &profile, mediabrowser::Report report, const std::string &itemId,
                 const std::string &playSessionId, double positionSeconds, bool paused);

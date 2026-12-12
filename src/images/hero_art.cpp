@@ -25,45 +25,6 @@ namespace images {
             return s;
         }
 
-        Rgb ambient(const Rgb &avg, const Rgb &page) {
-            float luma = 0.2126f * avg.r + 0.7152f * avg.g + 0.0722f * avg.b;
-            Rgb c;
-            c.r = (avg.r + (luma - avg.r) * AMBIENT_DESATURATE) * AMBIENT_LEVEL;
-            c.g = (avg.g + (luma - avg.g) * AMBIENT_DESATURATE) * AMBIENT_LEVEL;
-            c.b = (avg.b + (luma - avg.b) * AMBIENT_DESATURATE) * AMBIENT_LEVEL;
-            float top = std::max({c.r, c.g, c.b});
-            if (top > AMBIENT_MAX) {
-                float k = AMBIENT_MAX / top;   // keep the hue, cap the brightness
-                c.r *= k;
-                c.g *= k;
-                c.b *= k;
-            }
-            c.r = std::round(std::max(c.r, page.r));
-            c.g = std::round(std::max(c.g, page.g));
-            c.b = std::round(std::max(c.b, page.b));
-            return c;
-        }
-
-        AmbientArea ambientAround(const Showcase &p, float leftLimit, float rightLimit) {
-            AmbientArea a;
-            if (!p.shown || p.w <= 0 || p.h <= 0) {
-                return a;
-            }
-            a.shown = true;
-            a.coreX = p.x;
-            a.coreY = p.y;
-            a.coreW = p.w;
-            a.coreH = p.h;
-            a.fadeLeft = std::max(0.0f, std::min(AMBIENT_SPREAD_X, p.x - leftLimit));
-            a.fadeRight = std::max(0.0f, std::min(AMBIENT_SPREAD_RIGHT, rightLimit - (p.x + p.w)));
-            a.fadeY = std::max(0.0f, std::min(AMBIENT_SPREAD_Y, p.y));   // never above the top of the screen
-            return a;
-        }
-
-        AmbientArea ambientArea(const Showcase &p) {
-            return ambientAround(p, TEXT_RIGHT, SCREEN_RIGHT);
-        }
-
         float coverScale(int texW, int texH, float boxW, float boxH) {
             if (texW <= 0 || texH <= 0) {
                 return 0;

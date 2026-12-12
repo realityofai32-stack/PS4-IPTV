@@ -26,6 +26,10 @@ namespace url {
 
     std::string lower(std::string s);
 
+    // "HTTPS://Host/Path" -> "https://Host/Path": only the scheme (case-insensitive by RFC 3986, but FFmpeg compares it
+    // exactly and finds no protocol otherwise). Anything without a plain "scheme://" comes back unchanged.
+    std::string lowerScheme(const std::string &url);
+
     std::string trim(const std::string &s);
 }
 

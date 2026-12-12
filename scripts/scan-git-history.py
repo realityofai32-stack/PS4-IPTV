@@ -8,7 +8,8 @@ Every object reachable from any ref or the reflog (plus dangling objects) is sea
 commit, commit messages, tag messages. Additionally, authenticated-looking Xtream URLs
 (/live|movie|series/<user>/<pass>/<id>), M3U stream lines from Xtream panels (host/<user>/<pass>/<id>) and URLs
 with credential / token query parameters are reported unless they use the documented placeholder or example
-hosts and values, and every committed .m3u / .m3u8 file outside tests/fixtures/m3u/ is reported (private
+hosts and values or a name reserved by RFC 2606 / RFC 6761 (.test, .example, .invalid, .localhost, example.com/net/org,
+in any letter case), and every committed .m3u / .m3u8 file outside tests/fixtures/m3u/ is reported (private
 playlists must never be committed; the fixtures use example hosts only). Output names the object, its path and the commits that contain it; the secret itself is never shown.
 
 Exit code: 0 clean, 1 findings, 2 no secret source available (nothing to compare against).
@@ -18,12 +19,23 @@ import re
 import subprocess
 import sys
 
-PLACEHOLDER_HOSTS = (b'example.com', b'example.net', b'example.org', b'host:', b'127.0.0.1', b'localhost')
+# the documented placeholder host names (the whole name, any letter case; example.com and the reserved names below)
+PLACEHOLDER_NAMES = (b'host', b'127.0.0.1', b'localhost')
 PLACEHOLDER_VALUES = {b'username', b'password', b'user', b'pass', b'u', b'p', b'user%20name', b'p%40ss%2fword',
                       b'myuser42', b's3cretpass', b'alice', b'pw', b'ab', b'cd', b'zzunknownuser', b'zzunknownpw',
                       b'exampleuser', b'examplepass', b'exampletoken', b'm3uuser42', b'm3upass42', b'm3uuser77',
-                      b'm3upass77', b'secret'}
+                      b'm3upass77', b'secret', b'xuser', b'xpass'}
+# names that can never be a real server (RFC 2606, RFC 6761): any letter case, with or without user info and port
+RESERVED_TLDS = (b'test', b'example', b'invalid', b'localhost')
+RESERVED_DOMAINS = (b'example.com', b'example.net', b'example.org')
 FIXTURE_DIR = 'tests/fixtures/m3u/'
+
+
+def placeholder_host(url):
+    """a documented placeholder (PLACEHOLDER_NAMES) or a reserved name: the URL cannot point at a real server"""
+    host = re.sub(rb'^[a-z][a-z0-9+.-]*://', b'', url.lower()).rsplit(b'@', 1)[-1].split(b':', 1)[0].rstrip(b'.')
+    return (host in PLACEHOLDER_NAMES or host.rsplit(b'.', 1)[-1] in RESERVED_TLDS
+            or any(host == d or host.endswith(b'.' + d) for d in RESERVED_DOMAINS))
 
 
 
@@ -96,21 +108,21 @@ def main():
                 findings.append((sha, kind, paths.get(sha, '?'), name))
         for m in url_re.finditer(body):
             host, user, password = m.group(1) or b'', m.group(3).lower(), m.group(4).lower()
-            if any(h in host for h in PLACEHOLDER_HOSTS) or (user in PLACEHOLDER_VALUES and password in PLACEHOLDER_VALUES):
+            if (host and placeholder_host(host)) or (user in PLACEHOLDER_VALUES and password in PLACEHOLDER_VALUES):
                 continue
             if not host and (user in PLACEHOLDER_VALUES or password in PLACEHOLDER_VALUES):
                 continue
             findings.append((sha, kind, paths.get(sha, '?'), 'authenticated-looking %s URL' % m.group(2).decode()))
         for m in m3u_re.finditer(body):
             host, user, password = m.group(1), m.group(2).lower(), m.group(3).lower()
-            if any(h in host for h in PLACEHOLDER_HOSTS) or user in (b'live', b'movie', b'series'):
+            if placeholder_host(host) or user in (b'live', b'movie', b'series'):
                 continue
             if user in PLACEHOLDER_VALUES and password in PLACEHOLDER_VALUES:
                 continue
             findings.append((sha, kind, paths.get(sha, '?'), 'authenticated-looking M3U stream URL'))
         for m in query_re.finditer(body):
             host, value = m.group(1), m.group(3).lower()
-            if any(h in host for h in PLACEHOLDER_HOSTS) or value in PLACEHOLDER_VALUES or value.startswith(b'<'):
+            if placeholder_host(host) or value in PLACEHOLDER_VALUES or value.startswith(b'<'):
                 continue
             findings.append((sha, kind, paths.get(sha, '?'), 'URL with a %s parameter' % m.group(2).decode()))
         path = paths.get(sha, '')

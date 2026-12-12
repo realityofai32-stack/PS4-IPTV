@@ -21,15 +21,17 @@ namespace ui {
             FONT_SEMIBOLD = 1,
             FONT_FALLBACK_SCRIPTS = 2,   // DejaVu Sans: Arabic, Hebrew, Armenian, Georgian, U+FFFD...
             FONT_FALLBACK_CJK = 3,       // Droid Sans Fallback: kana, Hangul, CJK
-            FONT_COUNT = 4
+            FONT_FALLBACK_END = 4,
+            FONT_SERIF = 4,              // Instrument Serif: only the subtitle style preview (Weight::Serif)
+            FONT_COUNT = 5
         };
         const char *const FONT_FILES[FONT_COUNT] = {"Inter-Regular.ttf", "Inter-SemiBold.ttf", "DejaVuSans.ttf",
-                                                    "DroidSansFallback.ttf"};
+                                                    "DroidSansFallback.ttf", "InstrumentSerif-Regular.ttf"};
 
-        c2d::Font *g_fonts[FONT_COUNT] = {nullptr, nullptr, nullptr, nullptr};
+        c2d::Font *g_fonts[FONT_COUNT] = {nullptr, nullptr, nullptr, nullptr, nullptr};
         // FreeType faces used only to ask which font has a code point
         FT_Library g_ft = nullptr;
-        FT_Face g_faces[FONT_COUNT] = {nullptr, nullptr, nullptr, nullptr};
+        FT_Face g_faces[FONT_COUNT] = {nullptr, nullptr, nullptr, nullptr, nullptr};
         FontChooser g_chooser;
 
         // Inter metrics (units per em 2048): ascender 1984, descender -494
@@ -78,7 +80,16 @@ namespace ui {
         GlyphCache<C2dGlyphBackend> g_glyphs(g_backend);
 
         int fontIndex(Weight w) {
-            return w == Weight::SemiBold ? FONT_SEMIBOLD : FONT_REGULAR;
+            switch (w) {
+                case Weight::SemiBold:
+                    return FONT_SEMIBOLD;
+                case Weight::Wide:
+                    return g_fonts[FONT_FALLBACK_SCRIPTS] != nullptr ? FONT_FALLBACK_SCRIPTS : FONT_REGULAR;
+                case Weight::Serif:
+                    return g_fonts[FONT_SERIF] != nullptr ? FONT_SERIF : FONT_REGULAR;
+                default:
+                    return FONT_REGULAR;
+            }
         }
 
         // the font that draws `cp` in a label of UI font `primary`
@@ -145,13 +156,21 @@ namespace ui {
         // and missing scripts show the missing-glyph box, exactly as before.
         std::vector<int> fallbacks;
         bool coverage = openCoverageFace(FONT_REGULAR, dir + FONT_FILES[FONT_REGULAR]);
-        for (int i = FONT_FALLBACK_SCRIPTS; i < FONT_COUNT; i++) {
+        for (int i = FONT_FALLBACK_SCRIPTS; i < FONT_FALLBACK_END; i++) {
             auto *f = new c2d::Font();
             if (coverage && f->loadFromFile(dir + FONT_FILES[i]) && openCoverageFace(i, dir + FONT_FILES[i])) {
                 g_fonts[i] = f;
                 fallbacks.push_back(i);
             } else {
                 LOG_W("ui", "fallback font %s not available", FONT_FILES[i]);
+                delete f;
+            }
+        }
+        {
+            auto *f = new c2d::Font();   // the preview's serif face: optional, never a fallback
+            if (f->loadFromFile(dir + FONT_FILES[FONT_SERIF])) {
+                g_fonts[FONT_SERIF] = f;
+            } else {
                 delete f;
             }
         }
@@ -432,7 +451,7 @@ namespace ui {
         if (g_glyphs.generation(fi, charSize) != atlasGeneration[fi]) {
             return true;
         }
-        for (int f = FONT_FALLBACK_SCRIPTS; f < FONT_COUNT; f++) {
+        for (int f = FONT_FALLBACK_SCRIPTS; f < FONT_FALLBACK_END; f++) {
             if ((usedFonts & (1u << f)) && g_glyphs.generation(f, charSize) != atlasGeneration[f]) {
                 return true;
             }

@@ -28,6 +28,22 @@ namespace url {
         return s;
     }
 
+    std::string lowerScheme(const std::string &url) {
+        std::string out = url;
+        for (size_t i = 0; i < out.size(); i++) {
+            char c = out[i];
+            if (c == ':') {
+                return i > 0 && out.compare(i, 3, "://") == 0 ? out : url;
+            }
+            bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            if (!letter && !(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.') {
+                return url;
+            }
+            out[i] = (char) (c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        }
+        return url;
+    }
+
     std::string trim(const std::string &s) {
         size_t b = 0;
         size_t e = s.size();

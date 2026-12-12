@@ -54,6 +54,15 @@ namespace mpvlog {
     }
 
     std::string Filter::fontSummary() {
+        if (missing.empty()) {
+            // NG24: only font choices were held back (each subtitle track chosen prints "fontselect: Using default
+            // font ..."): nothing is missing. The NG23 console log said "no glyph for 0 character(s)" here.
+            char line[120];
+            snprintf(line, sizeof(line), "subtitles: %ld font selection line(s) not written (no character was missing "
+                                         "from the subtitle font)", fontSuppressedSinceReport);
+            fontSuppressedSinceReport = 0;
+            return line;
+        }
         std::string cps;
         for (uint32_t c: missing) {
             char buf[16];

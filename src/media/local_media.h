@@ -135,6 +135,21 @@ namespace localmedia {
     // "Movie.Name.MKV" -> "mkv" ("" when none)
     std::string extensionOf(const std::string &name);
 
+    // A ".strm" file (Kodi's convention): a small text file that holds the address of a stream. It is listed with the
+    // media files and plays that address; the .strm file stays the item (its folder can hold subtitle files named
+    // like it).
+    bool isStreamLink(const std::string &name);
+
+    constexpr size_t MAX_STREAM_LINK_BYTES = 8192;
+
+    // The address in a .strm file's text: the first line that is not empty and not a comment ('#'); it must be an
+    // http(s) address (Kodi "plugin://" and other add-on addresses are refused). false + a reason ("empty",
+    // "not an http(s) address") otherwise.
+    bool parseStreamLink(const std::string &text, std::string &url, std::string &error);
+
+    // reads a .strm file (at most MAX_STREAM_LINK_BYTES) and parses it; error "unreadable" / "too large" / parse reasons
+    bool readStreamLink(const std::string &path, std::string &url, std::string &error);
+
     class Formats {
 
     public:

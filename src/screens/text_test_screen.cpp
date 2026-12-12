@@ -56,7 +56,7 @@ namespace {
             // The specimen text below is fixed on purpose (the same glyphs in every UI language); only the
             // page's own title and hints are localized.
             screens::header(this, tr("diagnostics.text_test"),
-                            tr("diagnostics.text_test_sub", {BUILD_GIT_HASH, BUILD_DATE}));
+                            tr("diagnostics.text_test_sub", {BUILD_GIT_HASH, BUILD_DATE}), screens::Section::Settings);
 
             // left column: fixed strings, sizes 18-64, both weights
             const float x = theme::SAFE_X;

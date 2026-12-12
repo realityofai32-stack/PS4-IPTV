@@ -29,7 +29,7 @@ namespace theme {
     const float SAFE_X = layout::SAFE_X;    // ~5% TV-safe area: no text, navigation or hints outside it
     const float SAFE_Y = layout::SAFE_Y;
     const float CONTENT_W = layout::CONTENT_W;
-    const float TOPBAR_H = 108;
+    const float TOPBAR_H = 136;
     const float HINTS_Y = layout::HINTS_Y;  // top of the controller hint bar
 
     // spacing scale
@@ -40,13 +40,16 @@ namespace theme {
     const float SPACE_XL = 48;
     const float SPACE_XXL = 64;
 
-    // radii: restrained, one scale everywhere (pills only for buttons, tabs and chips)
-    const float RADIUS_LARGE = 18;  // panels, dialogs
+    // radii: restrained, one scale everywhere, no pills
+    const float RADIUS_LARGE = 20;  // panels, dialogs
+    const float RADIUS_BUTTON = 10; // buttons, tabs, filters
     const float RADIUS = 12;        // cards, posters, focused rows
     const float RADIUS_SMALL = 8;   // keys, logo tiles, small surfaces
 
     // focus
-    const float FOCUS_BORDER = 4;   // cards, posters, buttons
+    const float FOCUS_BORDER = 4;   // cards, posters
+    const float FOCUS_RING = 2;     // buttons, tabs, rows: the accent ring of the focused control
+    const float EDGE = 1;           // the quiet edge of a boxed control at rest
     const float ROW_FOCUS_BORDER = 3;   // list rows
     const float FOCUS_LIFT = 6;     // a focused poster rises this much (no animation, no shadow)
 
@@ -61,12 +64,20 @@ namespace theme {
     // ---------------------------------------------------------------- type scale (px)
     // Display: hero titles. Title: screen and detail titles. Heading: section / rail headings and panel titles.
     // Body: primary text and buttons. Label: metadata, row secondary text. Caption: hints, badges, fine print.
-    const unsigned DISPLAY = 64;
-    const unsigned TITLE = 44;
+    const unsigned HERO = 96;           // the Home hero's title (design-references/home.webp)
+    const unsigned DISPLAY = 72;
+    const unsigned DETAIL_TITLE = 80;   // the movie page's title (design-references/movie-details.webp)
+    const unsigned SERIES_TITLE = 64;   // the series page's title
+    const unsigned TITLE = 48;
     const unsigned HEADING = 34;
     const unsigned BODY = 28;
     const unsigned LABEL = 24;
     const unsigned CAPTION = 22;
+    const unsigned BUTTON_TEXT = 24;    // button captions (semibold)
+    const unsigned NAV_TEXT = 24;       // navigation tabs
+    const unsigned NAV_CLOCK = 26;
+    const unsigned NAV_CAPTION = 18;    // the focused icon's name under it
+    const unsigned PAGE_TITLE = 34;     // the page line under the navigation
 
     // ---------------------------------------------------------------- motion (seconds)
     const double MOTION_FAST = 0.12;    // focus / opacity steps
@@ -80,7 +91,7 @@ namespace theme {
         return index;
     }
 
-    // out-of-range values fall back to the default (V7 Blue)
+    // out-of-range values fall back to the default (V7 Coral)
     inline void setAccent(int index) {
         accentSlot() = index >= 0 && index < palette::ACCENT_COUNT ? index : palette::DEFAULT_ACCENT;
     }
@@ -116,6 +127,13 @@ namespace theme {
     inline c2d::Color cardHover() { return color(palette::CARD_HOVER); }
     inline c2d::Color panel() { return color(palette::PANEL); }
     inline c2d::Color divider() { return color(palette::DIVIDER); }
+    // the 1 px edge of a boxed control at rest (tabs, secondary buttons)
+    inline c2d::Color controlEdge() { return color(palette::CONTROL_EDGE); }
+    // popovers and menus over video and pages: a light glass panel (translucent, no blur)
+    inline c2d::Color glass() { return color(palette::GLASS); }
+    // the primary action's warm off-white fill (dark text on it: textOnLight)
+    inline c2d::Color light() { return color(palette::LIGHT); }
+    inline c2d::Color lightFocus() { return color(palette::LIGHT_FOCUS); }
     inline c2d::Color dividerSoft() { return color(palette::DIVIDER_SOFT); }
     // tile behind channel logos: lighter than the rows, so dark and transparent logos stay readable
     inline c2d::Color logoTile() { return color(palette::LOGO_TILE); }
@@ -125,6 +143,8 @@ namespace theme {
     inline c2d::Color textPrimary() { return color(palette::TEXT_PRIMARY); }
     inline c2d::Color textSecondary() { return color(palette::TEXT_SECONDARY); }
     inline c2d::Color textMuted() { return color(palette::TEXT_MUTED); }
+
+    inline c2d::Color textOnLight() { return color(palette::TEXT_ON_LIGHT); }
 
     // ---------------------------------------------------------------- states (never accent-coloured)
     inline c2d::Color success() { return color(palette::SUCCESS); }
@@ -138,6 +158,9 @@ namespace theme {
     inline c2d::Color overlayPanel() { return color(palette::OVERLAY_PANEL); }
     inline c2d::Color scrim() { return color(palette::SCRIM); }
     inline c2d::Color videoBackground() { return color(palette::VIDEO_BACKGROUND); }
+    inline c2d::Color previewScene() { return color(palette::PREVIEW_SCENE); }
+    inline c2d::Color previewSky() { return color(palette::PREVIEW_SKY); }
+    inline c2d::Color previewGround() { return color(palette::PREVIEW_GROUND); }
     inline c2d::Color progressTrack() { return color(palette::PROGRESS_TRACK); }
     inline c2d::Color progressTrackOnImage() { return color(palette::PROGRESS_TRACK_ON_IMAGE); }
     inline c2d::Color backdropTint() { return color(palette::BACKDROP_TINT); }
@@ -158,6 +181,9 @@ namespace theme {
 
     // texture modulation colour: images drawn as they are (not a UI colour)
     inline c2d::Color untinted() { return {255, 255, 255, 255}; }
+
+    // NG27-FIX1: the paper under a QR code (cameras read dark modules on white best, whatever the accent)
+    inline c2d::Color qrPaper() { return {255, 255, 255, 255}; }
 
     // fully transparent (layers, unfocused rows)
     inline c2d::Color none() { return {0, 0, 0, 0}; }

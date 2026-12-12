@@ -14,7 +14,7 @@ set -uo pipefail
 export LC_ALL=C
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$REPO/tests/subtitles"
-OUT="$REPO/build/subtitle-tests"
+OUT="${V7_TEST_OUT:-$REPO/build/subtitle-tests}"
 mkdir -p "$OUT"
 SUM="$OUT/summary.txt"
 TSV="$OUT/results.tsv"

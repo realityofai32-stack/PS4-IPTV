@@ -113,17 +113,17 @@ TEST(settings_accent_color_persistence_and_migration) {
     std::string dir = tempDir("settings-accent");
     SettingsStore s(dir);
     CHECK(s.load());
-    CHECK_EQ(s.get().accentColor, std::string("blue"));   // fresh install: V7 Blue
+    CHECK_EQ(s.get().accentColor, std::string("white"));   // fresh install: V7 White (NG16-FIX1)
     s.get().accentColor = "teal";
     s.get().language = "tr";
-    s.get().subtitleSize = 2;
+    s.get().subtitleStyle[substyle::Size] = 3;
     CHECK(s.save());
     CHECK(s.serialize().find("\"accentColor\": \"teal\"") != std::string::npos);
     SettingsStore t(dir);
     CHECK(t.load());
     CHECK_EQ(t.get().accentColor, std::string("teal"));
     CHECK_EQ(t.get().language, std::string("tr"));
-    CHECK_EQ(t.get().subtitleSize, 2);
+    CHECK_EQ(t.get().subtitleStyle[substyle::Size], 3);
     // every preset survives a round trip
     for (int i = 0; i < palette::ACCENT_COUNT; i++) {
         SettingsStore r(dir);
@@ -133,20 +133,20 @@ TEST(settings_accent_color_persistence_and_migration) {
         CHECK_EQ(back.get().accentColor, std::string(palette::ACCENTS[i].key));
     }
 
-    // a v0.2.0 settings file (no accentColor): everything kept, the accent defaults to V7 Blue
+    // a v0.2.0 settings file (no accentColor): everything kept, the accent defaults to V7 White
     const char *v020 = "{\"version\":2,\"streamFormat\":\"hls\",\"playbackStability\":\"max\",\"retryOnStall\":false,"
                        "\"audioLanguage\":\"tur\",\"subtitleMode\":\"always\",\"subtitleSize\":\"large\","
                        "\"resumeVod\":true,\"smoothScrolling\":false,\"videoAspect\":\"16:9\",\"zoom\":110,"
                        "\"language\":\"tr\",\"sortOrders\":{\"p1/movies\":\"az\"}}";
     SettingsStore old(dir);
     CHECK(old.deserialize(v020, nullptr));
-    CHECK_EQ(old.get().accentColor, std::string("blue"));
+    CHECK_EQ(old.get().accentColor, std::string("white"));
     CHECK(old.get().streamFormat == StreamFormat::Hls);
-    CHECK(old.get().stability == StabilityPreset::MaxStability);
+    CHECK(old.get().stability == StabilityPreset::Balanced);   // NG15: buffering is fixed (the stored value is kept out)
     CHECK(!old.get().retryOnStall);
     CHECK_EQ(old.get().audioLanguage, std::string("tur"));
     CHECK(old.get().subtitleMode == tracks::SubtitleMode::Always);
-    CHECK_EQ(old.get().subtitleSize, 2);
+    CHECK_EQ(old.get().subtitleStyle[substyle::Size], 3);   // "large" (NG16-FIX1 scale)
     CHECK(!old.get().smoothScrolling);
     CHECK_EQ(old.get().zoomPercent, 110);
     CHECK_EQ(old.get().language, std::string("tr"));
@@ -154,22 +154,44 @@ TEST(settings_accent_color_persistence_and_migration) {
     // ... and the next save adds the field without changing anything else
     SettingsStore again(dir);
     CHECK(again.deserialize(old.serialize(), nullptr));
-    CHECK_EQ(again.get().accentColor, std::string("blue"));
+    CHECK_EQ(again.get().accentColor, std::string("white"));
     CHECK_EQ(again.get().zoomPercent, 110);
     CHECK_EQ(again.get().language, std::string("tr"));
 
-    // invalid values: unknown key, wrong type, empty -> V7 Blue (never a crash, never an unreadable accent)
+    // invalid values: unknown key, wrong type, empty -> V7 White (never a crash, never an unreadable accent)
     for (const char *bad: {"{\"version\":2,\"accentColor\":\"chartreuse\"}", "{\"version\":2,\"accentColor\":7}",
                            "{\"version\":2,\"accentColor\":\"\"}", "{\"version\":2,\"accentColor\":null}",
                            "{\"version\":2,\"accentColor\":\"BLUE\"}"}) {
         SettingsStore b(dir);
         CHECK(b.deserialize(bad, nullptr));
-        CHECK_EQ(b.get().accentColor, std::string("blue"));
+        CHECK_EQ(b.get().accentColor, std::string("white"));
     }
     // a value set in memory that is not a preset is written as the default
     SettingsStore m(dir);
     m.get().accentColor = "nonsense";
-    CHECK(m.serialize().find("\"accentColor\": \"blue\"") != std::string::npos);
+    CHECK(m.serialize().find("\"accentColor\": \"white\"") != std::string::npos);
+
+    // the defaults of earlier designs become V7 White once: V7 Blue saved before the V7 design, V7 Coral saved by
+    // NG16 (uiDesign 1); a colour chosen after that - Blue and Coral included - is kept
+    SettingsStore before(dir);
+    CHECK(before.deserialize("{\"version\":2,\"accentColor\":\"blue\"}", nullptr));
+    CHECK_EQ(before.get().accentColor, std::string("white"));
+    CHECK(before.serialize().find("\"uiDesign\": 2") != std::string::npos);
+    SettingsStore ng16(dir);
+    CHECK(ng16.deserialize("{\"version\":2,\"uiDesign\":1,\"accentColor\":\"coral\"}", nullptr));
+    CHECK_EQ(ng16.get().accentColor, std::string("white"));
+    SettingsStore coralKept(dir);
+    CHECK(coralKept.deserialize("{\"version\":2,\"uiDesign\":2,\"accentColor\":\"coral\"}", nullptr));
+    CHECK_EQ(coralKept.get().accentColor, std::string("coral"));
+    SettingsStore tealKept(dir);
+    CHECK(tealKept.deserialize("{\"version\":2,\"uiDesign\":1,\"accentColor\":\"teal\"}", nullptr));
+    CHECK_EQ(tealKept.get().accentColor, std::string("teal"));
+    SettingsStore kept(dir);
+    CHECK(kept.deserialize("{\"version\":2,\"uiDesign\":1,\"accentColor\":\"blue\"}", nullptr));
+    CHECK_EQ(kept.get().accentColor, std::string("blue"));
+    SettingsStore other(dir);
+    CHECK(other.deserialize("{\"version\":2,\"accentColor\":\"teal\"}", nullptr));
+    CHECK_EQ(other.get().accentColor, std::string("teal"));
 }
 
 TEST(atomic_write_replaces_content) {

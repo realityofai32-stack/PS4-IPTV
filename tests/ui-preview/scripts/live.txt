@@ -1,0 +1,31 @@
+# Live TV (xtream): opens a channel, switches quickly up and down, leaves and comes back (the preview's video is
+# black from 5 to 6 s, so the pictures are taken about 2 s after a channel starts)
+wait 7
+press up 1
+press right 2
+wait 0.5
+press x 1
+wait 3
+shot live-page
+press right 1
+wait 0.5
+press x 1
+wait 1.8
+shot channel
+press down 1
+wait 0.4
+press down 1
+wait 0.4
+press down 1
+wait 0.4
+press up 1
+wait 1.8
+shot after-switching
+press o 1
+wait 2
+press x 1
+wait 1.8
+shot back
+press o 1
+wait 1
+quit

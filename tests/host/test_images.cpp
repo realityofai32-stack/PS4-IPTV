@@ -2,9 +2,12 @@
 // memory LRU and failure fallbacks.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 #include "check.h"
 #include "cross2d/skeleton/stb_image_write.h"
@@ -17,6 +20,7 @@
 #include "../../src/images/lru_cache.h"
 #include "../../src/platform/fs.h"
 #include "../../src/storage/catalog_cache.h"
+#include "webp_samples.h"
 
 using namespace images;
 
@@ -210,9 +214,10 @@ TEST(image_decode_formats_and_failures) {
     CHECK(!decode("", img, &err) && !img.valid());
     CHECK(!decode("<html><body>404 Not Found</body></html>", img, &err) && !img.valid());
     CHECK(!decode(p.substr(0, p.size() / 2), img, &err) && !img.valid());   // truncated download
+    // NG28: a WebP header with no picture after it: refused, never half-filled
     std::string webp = std::string("RIFF\x10\0\0\0WEBPVP8 ", 16) + std::string(32, '\0');
-    CHECK(sniff(webp) == Format::Webp && !decodable(Format::Webp));
-    CHECK(!decode(webp, img, &err) && err.find("WebP") != std::string::npos);
+    CHECK(sniff(webp) == Format::Webp && decodable(Format::Webp));
+    CHECK(!decode(webp, img, &err) && err.find("WebP") != std::string::npos && !img.valid());
     std::string corrupt = p;
     for (size_t i = 60; i < corrupt.size() - 12; i++) {
         corrupt[i] = (char) (corrupt[i] ^ 0x5A);
@@ -226,6 +231,77 @@ TEST(image_decode_formats_and_failures) {
     CHECK(!acceptableContentType("text/html; charset=UTF-8"));
     CHECK(!acceptableContentType("application/json"));
     CHECK(!acceptableContentType("image/svg+xml"));
+}
+
+// NG28: still WebP through libwebp (the samples are Pillow's encoder output: tests/host/make_webp_samples.py)
+TEST(image_decode_webp) {
+    using namespace webpsamples;
+    Image img;
+    std::string err;
+    // lossy, opaque: red left half, blue right half (lossy: within a few levels away from the edge)
+    CHECK(sniff(LOSSY_24X16) == Format::Webp);
+    CHECK(decode(LOSSY_24X16, img, &err) && img.valid() && img.w == 24 && img.h == 16);
+    auto near = [](int a, int b) { return a - b <= 12 && b - a <= 12; };
+    const uint8_t *l = &img.rgba[(8 * 24 + 3) * 4], *r = &img.rgba[(8 * 24 + 20) * 4];
+    CHECK(near(l[0], 220) && near(l[1], 30) && near(l[2], 30) && l[3] == 255);
+    CHECK(near(r[0], 30) && near(r[1], 30) && near(r[2], 220) && r[3] == 255);
+    // lossless with alpha (colour kept under transparent pixels: exact): every pixel exact, straight alpha
+    CHECK(decode(LOSSLESS_20X10, img, &err) && img.w == 20 && img.h == 10);
+    bool exact = img.valid();
+    for (int y = 0; y < 10 && exact; y++) {
+        for (int x = 0; x < 20; x++) {
+            const uint8_t *p = &img.rgba[(y * 20 + x) * 4];
+            const int want[4] = {x * 12, y * 25, (x + y) * 5, x < 2 ? 0 : 255 - y * 10};
+            exact = exact && p[0] == want[0] && p[1] == want[1] && p[2] == want[2] && p[3] == want[3];
+        }
+    }
+    CHECK(exact);
+    // above the limit: refused from the header, before any pixel (and with a caller's smaller limit)
+    CHECK(!decode(LOSSLESS_4097X2, img, &err) && !img.valid() && err.find("4097x2") != std::string::npos);
+    CHECK(!decode(LOSSLESS_20X10, img, &err, 16) && !img.valid() && err.find("out of range") != std::string::npos);
+    // animated: refused as such
+    CHECK(!decode(ANIMATED_8X8, img, &err) && !img.valid() && err.find("animated WebP") != std::string::npos);
+    // damaged: every truncation and a flipped bitstream fail cleanly
+    bool clean = true;
+    for (const std::string *s: {&LOSSY_24X16, &LOSSLESS_20X10}) {
+        for (size_t n = 0; n < s->size(); n++) {
+            Image part;
+            if (decode(s->substr(0, n), part) || part.valid()) {
+                clean = false;
+            }
+        }
+        std::string bad = *s;
+        for (size_t i = 24; i < bad.size(); i++) {
+            bad[i] = (char) (bad[i] ^ 0xA5);
+        }
+        Image part;
+        if (decode(bad, part) && !part.valid()) {
+            clean = false;
+        }
+    }
+    CHECK(clean);
+    // the size in the RIFF header larger than the file: refused
+    std::string lie = LOSSY_24X16;
+    lie[4] = (char) 0xFF;
+    lie[5] = (char) 0xFF;
+    CHECK(!decode(lie, img, &err) && !img.valid());
+    // decodes run in parallel (no shared state): four threads, the same exact result
+    std::atomic<int> good{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; t++) {
+        threads.emplace_back([&good] {
+            for (int i = 0; i < 50; i++) {
+                Image mine;
+                if (decode(LOSSLESS_20X10, mine) && mine.rgba[(9 * 20 + 19) * 4 + 3] == 255 - 90) {
+                    good++;
+                }
+            }
+        });
+    }
+    for (auto &t: threads) {
+        t.join();
+    }
+    CHECK(good == 200);
 }
 
 TEST(image_fit_and_alpha_correct_resize) {
@@ -312,6 +388,7 @@ TEST(image_scheduler_dedup_priority_and_obsolete_jobs) {
 TEST(image_scheduler_failure_backoff) {
     Scheduler::Config cfg;
     cfg.retryAfter = 60;
+    cfg.quickRetries.clear();             // the long back-off alone (NG28's quick retries: the next test)
     Scheduler s(cfg);
     s.want({"net", "gone"}, 0);
     CHECK(s.next() == "net");
@@ -324,6 +401,104 @@ TEST(image_scheduler_failure_backoff) {
     s.want({"net", "gone"}, 71);
     CHECK_EQ(s.queued(), (size_t) 1);     // the network failure is retried after the backoff
     CHECK(s.next() == "net");
+}
+
+// NG28: network failures are retried after 2 / 10 / 60 s, then every 120 s; a permanent one never by itself
+TEST(image_scheduler_quick_retries_and_refresh) {
+    Scheduler s;   // the app's configuration
+    CHECK_EQ(s.inFlight(), 0);
+    double t = 0;
+    const double expect[] = {2, 10, 60, 120, 120};
+    for (double delay: expect) {
+        s.want({"net"}, t);
+        CHECK(s.next() == "net");
+        s.finished("net", Scheduler::Result::RetryLater, t);
+        s.want({"net"}, t + delay - 0.01);
+        CHECK_EQ(s.queued(), (size_t) 0);   // not before its delay
+        t += delay;
+    }
+    CHECK_EQ(s.failures("net"), 5);
+    // a retry that scrolls away before its turn keeps its count (no new quick retries by scrolling back and forth)
+    s.want({"net"}, t);
+    CHECK_EQ(s.queued(), (size_t) 1);
+    s.want({"other"}, t);
+    CHECK(s.state("net") == Scheduler::State::Failed && s.failures("net") == 5);
+    s.want({"net"}, t);
+    CHECK(s.next() == "net");
+    s.finished("net", Scheduler::Result::RetryLater, t);
+    s.want({"net"}, t + 119);
+    CHECK(s.state("net") == Scheduler::State::Failed);
+    // a load that succeeds clears the count
+    s.want({"net"}, t + 120);
+    CHECK(s.next() == "net");
+    s.finished("net", Scheduler::Result::Ok, t + 120);
+    CHECK(s.state("net") == Scheduler::State::Ready && s.failures("net") == 0);
+    // Refresh: failed images (permanent too) are tried once more; ready ones are not loaded again
+    CHECK_EQ(s.inFlight(), 0);
+    s.want({"gone", "flaky"}, 0);
+    CHECK(s.next() == "gone" && s.next() == "flaky");
+    s.finished("gone", Scheduler::Result::Permanent, 0);
+    s.finished("flaky", Scheduler::Result::RetryLater, 0);
+    s.want({"gone", "flaky", "net"}, 1);
+    CHECK_EQ(s.queued(), (size_t) 0);
+    CHECK_EQ(s.retryFailed(), 2);
+    s.want({"gone", "flaky", "net"}, 1);
+    CHECK_EQ(s.queued(), (size_t) 2);       // net stays ready
+    CHECK_EQ(s.failures("flaky"), 0);       // its quick retries start over
+}
+
+// NG28: loads of images scrolled away can be cancelled; their place is free and they may be wanted again
+TEST(image_scheduler_cancel_unwanted_loads) {
+    Scheduler::Config cfg;
+    cfg.maxInFlight = 3;
+    Scheduler s(cfg);
+    s.want({"a", "b", "c", "d"}, 0);
+    CHECK(s.next() == "a" && s.next() == "b" && s.next() == "c");
+    CHECK(s.next().empty());
+    // fast scrolling: the screen now wants x, y, b
+    s.want({"x", "y", "b"}, 0);
+    std::vector<std::string> gone = s.unwanted({"x", "y", "b"});
+    std::sort(gone.begin(), gone.end());
+    CHECK(gone == std::vector<std::string>({"a", "c"}));
+    for (const auto &u: gone) {
+        s.cancel(u);
+    }
+    CHECK_EQ(s.inFlight(), 1);
+    CHECK(s.state("a") == Scheduler::State::Unknown);
+    CHECK(s.next() == "x" && s.next() == "y");
+    CHECK(s.next().empty());
+    // a late completion of a cancelled load is ignored; the count stays right
+    s.finished("a", Scheduler::Result::Ok, 0);
+    CHECK_EQ(s.inFlight(), 3);
+    CHECK(s.state("a") == Scheduler::State::Unknown);
+    // wanted again: loaded again
+    s.finished("x", Scheduler::Result::Ok, 0);
+    s.want({"a"}, 0);
+    CHECK(s.next() == "a");
+    // a cancelled retry keeps its failure count
+    s.finished("a", Scheduler::Result::RetryLater, 0);
+    s.finished("b", Scheduler::Result::Ok, 0);
+    s.finished("y", Scheduler::Result::Ok, 0);
+    CHECK_EQ(s.inFlight(), 0);
+    s.want({"a"}, 3);
+    CHECK(s.next() == "a");
+    s.cancel("a");
+    CHECK(s.state("a") == Scheduler::State::Failed && s.failures("a") == 1);
+    // rapid scrolling over a 10 000 item grid: never more than the limit in flight, the queue bounded
+    Scheduler r;
+    for (int pos = 0; pos < 10000; pos += 7) {
+        std::vector<std::string> view;
+        for (int i = 0; i < 21; i++) {
+            view.push_back("p" + std::to_string(pos + i));
+        }
+        r.want(view, pos * 0.01);
+        for (const auto &u: r.unwanted(view)) {
+            r.cancel(u);
+        }
+        for (std::string u = r.next(); !u.empty(); u = r.next()) {
+        }
+        CHECK(r.inFlight() <= 3 && r.queued() <= Scheduler::Config().maxQueue);
+    }
 }
 
 TEST(image_memory_lru_bounds) {

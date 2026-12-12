@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cstring>
+#include <type_traits>
 #include <cmath>
 
 #include "components.h"
@@ -9,10 +11,6 @@
 using namespace c2d;
 
 namespace ui {
-
-    namespace {
-        const float PI = 3.14159265f;
-    }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -42,22 +40,27 @@ namespace ui {
 
     Chip::Chip(const std::string &text, float x, float y, float w, float h)
             : RectangleShape(FloatRect(x, y, std::max(w, h), h)), fixedWidth(w) {
-        setCornersRadius(h / 2);
-        setCornerPointCount(10);
+        setCornersRadius(theme::RADIUS_BUTTON);
+        setCornerPointCount(8);
         caption = new Label(text, theme::LABEL, Weight::SemiBold, theme::textSecondary());
+        underline = new RectangleShape(FloatRect(0, 0, 1, UNDERLINE_H));
+        underline->setFillColor(theme::accent());
+        add(underline);
         add(caption);
         layout();
         setState(false, false);
     }
 
     void Chip::layout() {
-        const float pad = 28;
+        const float pad = PAD;
         float h = getSize().y;
         caption->setMaxWidth(0);
         float w = fixedWidth > 0 ? fixedWidth : std::round(caption->width() + 2 * pad);
         setSize(w, h);
-        setCornersRadius(h / 2);
         caption->setMaxWidth(w - 24);
+        float line = std::min(caption->width(), w - 2 * pad);
+        underline->setSize(line, UNDERLINE_H);
+        underline->setPosition(std::round((w - line) / 2), h - UNDERLINE_H);
         caption->setAlign(Align::Center, w);
         caption->setPosition(0, Label::centerOffset(theme::LABEL, h));
     }
@@ -72,11 +75,13 @@ namespace ui {
     void Chip::setState(bool sel, bool foc) {
         selected = sel;
         focused = foc;
-        // focused: the accent fill; selected: the accent's dark tint; rest: a quiet elevated chip (ui/focus_style.h)
-        focus::Look l = focus::look(focus::Role::Chip, focused, selected);
+        focus::Look l = focus::look(focus::Role::Chip, focused, selected);   // ui/focus_style.h
+        underline->setVisibility(l.edge == focus::Edge::Underline ? Visibility::Visible : Visibility::Hidden);
         setFillColor(focus::color(l.fill));
-        setOutlineThickness(0);
+        setOutlineThickness(focus::ringWidth(l));
+        setOutlineColor(focus::ringColor(l));
         caption->setColor(focus::color(l.text));
+        caption->setWeight(selected || focused ? Weight::SemiBold : Weight::Regular);
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -103,77 +108,31 @@ namespace ui {
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
+    namespace {
+        Pict pictOf(Icon icon) {
+            switch (icon) {
+                case Icon::Search:
+                    return Pict::Search;
+                case Icon::Favorites:
+                    return Pict::Star;
+                case Icon::Downloads:
+                    return Pict::Download;
+                default:
+                    return Pict::Settings;
+            }
+        }
+    }
+
     IconButton::IconButton(Icon icon, float s) : RectangleShape(FloatRect(0, 0, s, s)) {
-        setCornersRadius(s / 2);
-        setCornerPointCount(16);
-        const float c = s / 2;
-        const float t = std::max(2.0f, std::round(s * 0.05f));
-        switch (icon) {
-            case Icon::Search: {
-                float r = s * 0.16f;
-                auto *ring = new CircleShape(r);
-                ring->setPointCount(28);
-                ring->setOrigin(Origin::Center);
-                ring->setPosition(c - s * 0.05f, c - s * 0.05f);
-                addPart(ring, true);
-                auto *handle = new RectangleShape(FloatRect(0, 0, s * 0.16f, t * 1.3f));
-                handle->setOrigin(Origin::Left);
-                float d = (r + t * 0.4f) * 0.7071f;
-                handle->setPosition(c - s * 0.05f + d, c - s * 0.05f + d);
-                handle->setRotation(45);
-                addPart(handle, false);
-                break;
-            }
-            case Icon::Favorites: {
-                // five-pointed star (star-shaped around its centre: the shape's fan triangulation draws it)
-                auto *star = new ConvexShape(10);
-                float R = s * 0.24f;
-                for (int i = 0; i < 10; i++) {
-                    float r = i % 2 == 0 ? R : R * 0.45f;
-                    float a = -PI / 2 + (float) i * PI / 5;
-                    star->setPoint((size_t) i, Vector2f(c + r * std::cos(a), c + s * 0.02f + r * std::sin(a)));
-                }
-                addPart(star, true);
-                break;
-            }
-            case Icon::Downloads: {
-                auto *shaft = new RectangleShape(FloatRect(c - t * 0.65f, c - s * 0.22f, t * 1.3f, s * 0.24f));
-                addPart(shaft, false);
-                float hw = s * 0.13f;
-                auto *head = new ConvexShape(3);
-                head->setPoint(0, Vector2f(c - hw, c - s * 0.02f));
-                head->setPoint(1, Vector2f(c + hw, c - s * 0.02f));
-                head->setPoint(2, Vector2f(c, c + s * 0.13f));
-                addPart(head, false);
-                auto *base = new RectangleShape(FloatRect(c - s * 0.19f, c + s * 0.19f, s * 0.38f, t * 1.3f));
-                addPart(base, false);
-                break;
-            }
-            case Icon::Settings: {
-                // a gear (ui/icon_shapes.h): one outlined silhouette with eight teeth + an outlined hub - the same
-                // stroke, size and weight as the search ring and the favorites star
-                std::vector<icons::Point> pts = icons::gear(c, c, s);
-                auto *gear = new ConvexShape(pts.size());
-                for (size_t i = 0; i < pts.size(); i++) {
-                    gear->setPoint(i, Vector2f(pts[i].x, pts[i].y));
-                }
-                addPart(gear, true);
-                auto *hub = new CircleShape(s * icons::GEAR_HUB);
-                hub->setPointCount(20);
-                hub->setOrigin(Origin::Center);
-                hub->setPosition(c, c);
-                addPart(hub, true);
-                break;
-            }
-        }
-        for (auto &p: parts) {
-            if (p.second && p.first->getOutlineThickness() <= 0) {
-                p.first->setOutlineThickness(t);
-            }
-        }
+        setCornersRadius(theme::RADIUS_BUTTON);
+        setCornerPointCount(8);
+        const float g = std::round(s * 0.52f);
+        glyph = new Pictogram(pictOf(icon), g, theme::textSecondary());
+        glyph->setPosition(std::round((s - g) / 2), std::round((s - g) / 2));
+        add(glyph);
         badge = new CircleShape(s * 0.17f);
         badge->setPointCount(20);
-        badge->setPosition(s * 0.66f, -s * 0.06f);
+        badge->setPosition(s * 0.62f, -s * 0.04f);
         badge->setOutlineColor(theme::background());
         badge->setOutlineThickness(3);
         add(badge);
@@ -185,25 +144,23 @@ namespace ui {
         setFocused(false);
     }
 
-    void IconButton::addPart(Shape *shape, bool outline) {
-        add(shape);
-        parts.emplace_back(shape, outline);
-    }
-
     void IconButton::setFocused(bool f) {
         focused = f;
-        // at rest only the icon is drawn (no disc competing with the content); focused: an accent disc
+        refresh();
+    }
+
+    void IconButton::setCurrent(bool c) {
+        current = c;
+        refresh();
+    }
+
+    void IconButton::refresh() {
+        // at rest only the icon; the page it opens is shown: an accent icon; focused: a tinted box and the ring
         focus::Look l = focus::look(focus::Role::Icon, focused);
         setFillColor(focus::color(l.fill));
-        Color fg = focus::color(l.text);
-        for (auto &p: parts) {
-            if (p.second) {
-                p.first->setFillColor(theme::none());
-                p.first->setOutlineColor(fg);
-            } else {
-                p.first->setFillColor(fg);
-            }
-        }
+        setOutlineThickness(focus::ringWidth(l));
+        setOutlineColor(focus::ringColor(l));
+        glyph->setColor(current && !focused ? theme::accent() : focused ? theme::textStrong() : theme::textSecondary());
         badge->setFillColor(theme::accent());
     }
 
@@ -214,92 +171,277 @@ namespace ui {
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
-    // one primary section of the navigation: text at rest, an accent underline when it is the current section,
-    // an accent pill while focused
+    // one item of the navigation: [icon] caption. Sections are boxed (a quiet box at rest; the section of the page:
+    // tinted, strong, an accent icon and underline); Search is unboxed at rest. Focused: the tinted box and the ring.
     class NavTab : public RectangleShape {
     public:
-        NavTab(const std::string &text, float x, float h) : RectangleShape(FloatRect(x, 0, 1, h)) {
-            setCornersRadius(h / 2);
-            setCornerPointCount(10);
-            caption = new Label(text, theme::BODY, Weight::Regular, theme::textSecondary());
-            caption->setWeight(Weight::SemiBold);   // measured at the widest weight: no width jump on focus
-            float w = std::round(caption->width() + 2 * layout::home::TAB_PAD);
+        // padX: the side padding (< 0: the layout's; TopNav narrows it when long section names would not fit)
+        NavTab(const std::string &text, Pict pict, float h, bool boxed, float padX = -1)
+                : RectangleShape(FloatRect(0, 0, 1, h)) {
+            using namespace layout::home;
+            setCornersRadius(std::round(h / 2));   // a pill when focused
+            setCornerPointCount(12);
+            caption = new Label(text, theme::NAV_TEXT, Weight::SemiBold, theme::textSecondary());
+            const float capW = caption->width();   // measured at the widest weight: no width jump on focus
+            const float pad = padX >= 0 ? padX : boxed ? TAB_PAD : TAB_PAD - 4;
+            const float iconW = pict == Pict::None ? 0 : NAV_ICON + NAV_ICON_GAP;
+            const float w = std::round(pad + iconW + capW + pad + (boxed && padX < 0 ? TAB_PAD_EXTRA : 0));
             setSize(w, h);
-            caption->setAlign(Align::Center, w);
-            caption->setPosition(0, Label::centerOffset(theme::BODY, h));
+            if (pict != Pict::None) {
+                icon = new Pictogram(pict, NAV_ICON, theme::textSecondary());
+                icon->setPosition(pad, std::round((h - NAV_ICON) / 2));
+                add(icon);
+            }
+            caption->setPosition(pad + iconW, Label::centerOffset(theme::NAV_TEXT, h));
             add(caption);
-            underline = new RectangleShape(FloatRect(layout::home::TAB_PAD, h - 7, w - 2 * layout::home::TAB_PAD, 3));
-            underline->setCornersRadius(1.5f);
+            underline = new RectangleShape(FloatRect(pad, h - 6, w - 2 * pad, 2.5f));
+            underline->setCornersRadius(1.25f);
             underline->setCornerPointCount(4);
             add(underline);
             setState(false, false);
         }
 
         void setState(bool current, bool focused) {
-            focus::Look l = focus::look(focus::Role::NavTab, focused, current);
+            const focus::Look l = focus::look(focus::Role::NavTab, focused, current);
             setFillColor(focus::color(l.fill));
+            setOutlineThickness(0);   // NG16-FIX1: a soft tint, no ring (no button look)
             caption->setWeight(current || focused ? Weight::SemiBold : Weight::Regular);
             caption->setColor(focus::color(l.text));
+            if (icon) {
+                icon->setColor(current ? theme::accent() : focus::color(l.text));
+            }
             underline->setFillColor(theme::accent());
-            underline->setVisibility(current && !focused ? Visibility::Visible : Visibility::Hidden);
+            underline->setVisibility(l.edge == focus::Edge::Underline ? Visibility::Visible : Visibility::Hidden);
         }
 
         float width() const { return getSize().x; }
 
     private:
         Label *caption;
+        Pictogram *icon = nullptr;
         RectangleShape *underline;
     };
 
-    TopNav::TopNav(const std::vector<std::string> &sections, const std::vector<Icon> &icons)
+    // NG28-FIX1: the active source in the navigation: [round mark with the initials] name; compact: the mark alone.
+    // At rest quiet like the tabs; focused (Home only) the tabs' soft tint and an accent edge on the mark.
+    class SourceChip : public RectangleShape {
+    public:
+        SourceChip(const std::string &name, const std::string &initials, float h)
+                : RectangleShape(FloatRect(0, 0, h, h)) {
+            setCornersRadius(std::round(h / 2));
+            setCornerPointCount(12);
+            const float d = MARK;
+            mark = new CircleShape(d / 2);
+            mark->setPointCount(32);
+            mark->setPosition(std::round((h - d) / 2), std::round((h - d) / 2));
+            add(mark);
+            const unsigned ts = initials.size() > 2 ? 14 : 15;   // two letters (or one wide UTF-8 letter pair)
+            letters = new Label(initials, ts, Weight::SemiBold, theme::textStrong());
+            letters->setAlign(Align::Center, d);
+            letters->setPosition(0, Label::centerOffset(ts, d));
+            mark->add(letters);
+            caption = new Label(name, NAME_SIZE, Weight::SemiBold, theme::textSecondary());
+            caption->setPosition(std::round((h - d) / 2) + d + GAP, Label::centerOffset(NAME_SIZE, h));
+            add(caption);
+            nameW = name.empty() ? 0 : caption->width();
+            setCompact(name.empty());
+            setState(false);
+        }
+
+        void setCompact(bool c) {
+            compact = c || nameW <= 0;
+            const float h = getSize().y;
+            const float side = std::round((h - MARK) / 2);
+            setSize(compact ? h : std::round(side + MARK + GAP + nameW + PAD_RIGHT), h);
+            caption->setVisibility(compact ? Visibility::Hidden : Visibility::Visible);
+        }
+
+        bool isCompact() const { return compact; }
+
+        void setState(bool focused) {
+            const focus::Look l = focus::look(focus::Role::NavTab, focused, false);
+            setFillColor(focus::color(l.fill));
+            setOutlineThickness(0);
+            mark->setFillColor(theme::accentMuted());
+            mark->setOutlineThickness(focused ? theme::FOCUS_RING : theme::EDGE);
+            mark->setOutlineColor(focused ? theme::accent() : theme::divider());
+            caption->setColor(focused ? theme::textStrong() : theme::textSecondary());
+        }
+
+        float width() const { return getSize().x; }
+
+        static constexpr float MARK = 36;
+        static constexpr unsigned NAME_SIZE = 20;
+        static constexpr float GAP = 10;
+        static constexpr float PAD_RIGHT = 16;
+
+    private:
+        CircleShape *mark;
+        Label *letters;
+        Label *caption;
+        float nameW = 0;
+        bool compact = false;
+    };
+
+    namespace {
+        struct NavSource {
+            std::string name, initials;
+        };
+
+        NavSource &navSource() {
+            static NavSource s;
+            return s;
+        }
+
+        std::vector<TopNav *> &allNavs() {
+            static std::vector<TopNav *> navs;
+            return navs;
+        }
+    }
+
+    TopNav::~TopNav() {
+        auto &v = allNavs();
+        v.erase(std::remove(v.begin(), v.end(), this), v.end());
+    }
+
+    void TopNav::setSource(const std::string &name, const std::string &initials) {
+        navSource() = {name, initials};
+    }
+
+    void TopNav::setClocks(const std::string &text) {
+        for (TopNav *n: allNavs()) {
+            n->setClock(text);
+        }
+    }
+
+    TopNav::TopNav(const std::vector<NavSection> &sections, const std::string &searchText)
             : RectangleShape(FloatRect(theme::SAFE_X, layout::home::NAV_Y, theme::CONTENT_W, layout::home::NAV_H)) {
         using namespace layout::home;
+        allNavs().push_back(this);
         setFillColor(theme::none());
         const float h = getSize().y;
-        // the V7 symbol alone: the product name is not repeated in the navigation
+        // the V7 symbol alone (no product name), a short rule, then the sections
         auto *mark = new BrandMark(BRAND_MARK_H);
         mark->setPosition(0, std::round((h - BRAND_MARK_H) / 2));
         add(mark);
-        float x = mark->getSize().x + TABS_GAP;
-        for (const std::string &s: sections) {
-            auto *tab = new NavTab(s, x, TAB_H);
-            tab->setPosition(x, std::round((h - TAB_H) / 2));
-            add(tab);
-            pills.push_back(tab);
-            x += tab->width() + TAB_GAP;
-        }
-        clock = new Label("", theme::BODY, Weight::SemiBold, theme::textPrimary());
+        float x = mark->getSize().x + BRAND_RULE_GAP;
+        auto *rule = new RectangleShape(FloatRect(x, std::round(h * 0.28f), 1, std::round(h * 0.44f)));
+        rule->setFillColor(theme::divider());
+        add(rule);
+        x += 1 + BRAND_RULE_GAP;
+        clock = new Label("", theme::NAV_CLOCK, Weight::SemiBold, theme::textPrimary());
         clock->setAlign(Align::Right, getSize().x);
-        clock->setPosition(0, Label::centerOffset(theme::BODY, h));
+        clock->setPosition(0, Label::centerOffset(theme::NAV_CLOCK, h));
         add(clock);
-        // small round actions right-aligned before the clock
-        float right = getSize().x - CLOCK_W;
-        for (size_t i = 0; i < icons.size(); i++) {
-            auto *b = new IconButton(icons[i], ICON);
-            float bx = right - (float) (icons.size() - i) * (ICON + ICON_GAP) + ICON_GAP;
-            b->setPosition(bx, std::round((h - ICON) / 2));
+        // the actions right-aligned before the clock: Search (with its name), a short rule, three icons, the source
+        const Icon icons[] = {Icon::Favorites, Icon::Downloads, Icon::Settings};
+        for (Icon i: icons) {
+            auto *b = new IconButton(i, ICON);
             add(b);
             buttons.push_back(b);
         }
-        iconCaption = new Label("", theme::CAPTION, Weight::SemiBold, theme::textSecondary());
+        auto *rule2 = new RectangleShape(FloatRect(0, std::round(h * 0.28f), 1, std::round(h * 0.44f)));
+        rule2->setFillColor(theme::divider());
+        add(rule2);
+        search = new NavTab(searchText, Pict::Search, TAB_H, false);
+        add(search);
+        if (!navSource().initials.empty()) {
+            chip = new SourceChip(navSource().name, navSource().initials, TAB_H);
+            add(chip);
+        }
+        auto placeActions = [&]() {
+            float right = getSize().x - CLOCK_W;
+            if (chip) {
+                chip->setPosition(std::round(right - chip->width() + 8), std::round((h - TAB_H) / 2));
+                right = chip->getPosition().x - ICON_GAP;
+            }
+            float ix = right - 3 * ICON - 2 * ICON_GAP;
+            for (IconButton *b: buttons) {
+                b->setPosition(ix, std::round((h - ICON) / 2));
+                ix += ICON + ICON_GAP;
+            }
+            const float ruleX = buttons.front()->getPosition().x - ACTIONS_RULE_GAP;
+            rule2->setPosition(ruleX, rule2->getPosition().y);
+            search->setPosition(ruleX - ACTIONS_RULE_GAP + 8 - search->width(), std::round((h - TAB_H) / 2));
+            return search->getPosition().x - 16 - x;
+        };
+        float room = placeActions();
+        if (chip && !chip->isCompact()) {
+            // the source's name only when the sections keep their own padding: else the round mark alone
+            float total = TAB_GAP * (float) std::max(0, (int) sections.size() - 1);
+            for (const NavSection &sct: sections) {
+                NavTab probe(sct.text, sct.icon, TAB_H, true);
+                total += probe.width();
+            }
+            if (total > room) {
+                chip->setCompact(true);
+                room = placeActions();
+            }
+        }
+        // the sections between the rule and Search; longer names (Turkish) narrow the tabs' padding and gaps so
+        // they never reach Search
+        float pad = -1;
+        float gap = TAB_GAP;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            std::vector<NavTab *> tabs;
+            float total = 0;
+            for (const NavSection &sct: sections) {
+                tabs.push_back(new NavTab(sct.text, sct.icon, TAB_H, true, pad));
+                total += tabs.back()->width();
+            }
+            total += gap * (float) std::max(0, (int) sections.size() - 1);
+            if (total <= room || attempt == 1 || sections.empty()) {
+                float tx = x;
+                for (NavTab *tab: tabs) {
+                    tab->setPosition(tx, std::round((h - TAB_H) / 2));
+                    add(tab);
+                    pills.push_back(tab);
+                    tx += tab->width() + gap;
+                }
+                break;
+            }
+            for (NavTab *tab: tabs) {
+                delete tab;
+            }
+            // shrink the padding by what does not fit (never under 10 px a side), the gaps to 6 px
+            const float n = (float) sections.size();
+            gap = 6;
+            const float over = total - room - (TAB_GAP - gap) * (n - 1) + n * TAB_PAD_EXTRA;
+            pad = std::max(10.0f, std::floor(TAB_PAD - over / (2 * n)));
+        }
+        // the hairline under the navigation
+        auto *hair = new RectangleShape(FloatRect(0, HAIRLINE_Y - NAV_Y, getSize().x, 1));
+        hair->setFillColor(theme::divider());
+        add(hair);
+        iconCaption = new Label("", theme::NAV_CAPTION, Weight::SemiBold, theme::textSecondary());
         iconCaption->setVisibility(Visibility::Hidden);
         add(iconCaption);
         setFocus(-1);
     }
 
-    void TopNav::setFocus(int index) {
-        focus = index;
-        for (int i = 0; i < (int) pills.size(); i++) {
-            pills[(size_t) i]->setState(i == current, i == focus);
-        }
-        for (int i = 0; i < (int) buttons.size(); i++) {
-            buttons[(size_t) i]->setFocused(i + (int) pills.size() == focus);
-        }
-        iconCaption->setVisibility(focus >= (int) pills.size() ? Visibility::Visible : Visibility::Hidden);
+    int TopNav::itemCount() const {
+        return (int) pills.size() + 1 + (int) buttons.size() + (chip ? 1 : 0);
     }
 
-    void TopNav::setCurrent(int section) {
-        current = section;
+    void TopNav::setFocus(int index) {
+        focus = index;
+        const int n = (int) pills.size();
+        for (int i = 0; i < n; i++) {
+            pills[(size_t) i]->setState(i == current, i == focus);
+        }
+        search->setState(current == n, focus == n);
+        for (int i = 0; i < (int) buttons.size(); i++) {
+            buttons[(size_t) i]->setFocused(i + n + 1 == focus);
+            buttons[(size_t) i]->setCurrent(i + n + 1 == current);
+        }
+        if (chip) {
+            chip->setState(focus == sourceIndex());
+        }
+        iconCaption->setVisibility(focus > n ? Visibility::Visible : Visibility::Hidden);
+    }
+
+    void TopNav::setCurrent(int item) {
+        current = item;
         setFocus(focus);
     }
 
@@ -312,22 +454,34 @@ namespace ui {
     }
 
     void TopNav::setBadge(int icon, int count) {
-        if (icon >= 0 && icon < (int) buttons.size()) {
-            buttons[(size_t) icon]->setBadge(count);
+        // icon: 0 Search (no badge), 1 Favorites, 2 Downloads, 3 Settings
+        int i = icon - 1;
+        if (i >= 0 && i < (int) buttons.size()) {
+            buttons[(size_t) i]->setBadge(count);
         }
     }
 
     void TopNav::setIconCaption(const std::string &text) {
-        int i = focus - (int) pills.size();
+        if (chip && focus == sourceIndex()) {
+            // under the source chip, its right edge at most at the navigation's
+            iconCaption->setText(text);
+            const float w = iconCaption->width();
+            float x = chip->getPosition().x + (chip->width() - w) / 2;
+            x = std::min(x, getSize().x - w);
+            iconCaption->setPosition(std::round(x), std::round(chip->getPosition().y + layout::home::TAB_H + 2));
+            return;
+        }
+        int i = focus - (int) pills.size() - 1;
         if (i < 0 || i >= (int) buttons.size()) {
             return;
         }
         iconCaption->setText(text);
-        const Vector2f &p = buttons[(size_t) i]->getPosition();
-        float w = iconCaption->width();
-        // centred under the icon, kept inside the bar's right edge (the TV-safe area)
-        float x = std::min(p.x + layout::home::ICON / 2 - w / 2, getSize().x - w);
-        iconCaption->setPosition(std::round(x), getSize().y + 4);
+        // under the focused icon, between the bar and the hairline
+        const float w = iconCaption->width();
+        const IconButton *b = buttons[(size_t) i];
+        float x = b->getPosition().x + (layout::home::ICON - w) / 2;
+        x = std::min(x, getSize().x - w);
+        iconCaption->setPosition(std::round(x), std::round(b->getPosition().y + layout::home::ICON + 4));
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -371,6 +525,9 @@ namespace ui {
             g->setSize(r.width, r.height);
             Color c0 = theme::withAlpha(color, (uint8_t) std::lround((float) color.a * (reversed ? a1 : a0)));
             Color c1 = theme::withAlpha(color, (uint8_t) std::lround((float) color.a * (reversed ? a0 : a1)));
+            // libcross2d decides blending from vertex0 only. An opaque first
+            // endpoint must not disable blending for the translucent remainder.
+            if (c0.a == 255 && c1.a < 255) c0.a = 254;
             g->setColor(c0, c1, vertical ? GradientRectangle::Down : GradientRectangle::Right);
             i++;
         }
@@ -398,7 +555,9 @@ namespace ui {
         // focused: the tinted surface and the accent edge; selected (the open item of an unfocused list): a quiet edge
         focus::Look l = focus::look(focus::Role::Row, focused, selected);
         setFillColor(focus::color(l.fill));
-        setOutlineThickness(0);
+        // the focused row: its tinted surface inside a soft accent ring (the left edge marks it strongest)
+        setOutlineThickness(l.ring ? theme::FOCUS_RING : 0);
+        setOutlineColor(theme::withAlpha(theme::accent(), 150));
         edge->setFillColor(focus::color(l.edge));
         edge->setVisibility(l.edge != focus::Edge::None ? Visibility::Visible : Visibility::Hidden);
         if (line) {
@@ -456,12 +615,60 @@ namespace ui {
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
+    AmbientLight::AmbientLight() : RectangleShape(FloatRect(0, 0, 1, 1)) {
+        setFillColor(theme::none());
+        setVisibility(Visibility::Hidden);
+    }
+
+    void AmbientLight::show(const FloatRect &art, float radius, const images::EdgeColors &edges) {
+        namespace A = images::ambient;
+        const int w = (int) std::lround(art.width), h = (int) std::lround(art.height);
+        const int r = (int) std::lround(radius);
+        static_assert(std::is_trivially_copyable<images::EdgeColors>::value);   // compared byte by byte
+        if (w != shownW || h != shownH || r != shownRadius || memcmp(&shown, &edges, sizeof(edges)) != 0) {
+            shown = edges;
+            shownW = w;
+            shownH = h;
+            shownRadius = r;
+            drawable = false;
+            const int tw = w + 2 * A::MARGIN, th = h + 2 * A::MARGIN;
+            if (w > 0 && h > 0 && tw <= 2048 && th <= 2048) {
+                auto *tex = new C2DTexture(Vector2f((float) tw, (float) th), Texture::Format::RGBA8);
+                void *pixels = nullptr;
+                int pitch = 0;
+                if (tex->available && tex->lock(nullptr, &pixels, &pitch) == 0 && pixels != nullptr) {
+                    drawable = A::edgeLight(edges, w, h, r, (uint8_t *) pixels, pitch);
+                    tex->unlock();
+                    free(tex->pixels);   // never locked again (as images/image_loader.cpp)
+                    tex->pixels = nullptr;
+                }
+                std::shared_ptr<Texture> next(tex);
+                if (drawable) {
+                    setTexture(next.get(), true);
+                    setTextureRect(IntRect(0, 0, tw, th));
+                    texture = next;   // the old one goes after the shape has the new one
+                }
+            }
+        }
+        if (!drawable) {
+            hide();
+            return;
+        }
+        setFillColor(theme::untinted());
+        setSize((float) (w + 2 * A::MARGIN), (float) (h + 2 * A::MARGIN));
+        // whole pixels: the texture is drawn 1:1
+        setPosition(std::round(art.left) - A::MARGIN, std::round(art.top) - A::MARGIN);
+        setVisibility(Visibility::Visible);
+    }
+
+    void AmbientLight::hide() {
+        setVisibility(Visibility::Hidden);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////////////////////
+
     Backdrop::Backdrop(const FloatRect &rect, float fadeLeft, float fadeBottom, float fadeTop) : RectangleShape(rect) {
         setFillColor(theme::none());
-        // no artwork: a faint neutral glow from the right edge (never the accent: large surfaces stay neutral)
-        glow = new GradientRectangle(FloatRect(0, 0, rect.width, rect.height));
-        glow->setColor(theme::withAlpha(theme::surface(), 120), theme::none(), GradientRectangle::Left);
-        add(glow);
         // the colour field (Poster art with PosterStyle::washLength): solid behind the poster, fading out to its left
         washField = new RectangleShape(FloatRect(0, 0, 1, 1));
         washField->setFillColor(theme::background());
@@ -469,12 +676,6 @@ namespace ui {
         add(washField);
         washFade = fade(this, FloatRect(0, 0, 1, rect.height), theme::background(), Edge::Right);
         washFade->setVisibility(Visibility::Hidden);
-        ambientRight = fade(this, FloatRect(0, 0, 1, 1), theme::background(), Edge::Left);
-        ambientRight->setVisibility(Visibility::Hidden);
-        ambientTop = fade(this, FloatRect(0, 0, 1, 1), theme::background(), Edge::Top);
-        ambientTop->setVisibility(Visibility::Hidden);
-        ambientBottom = fade(this, FloatRect(0, 0, 1, 1), theme::background(), Edge::Bottom);
-        ambientBottom->setVisibility(Visibility::Hidden);
         image = new RectangleShape(FloatRect(0, 0, rect.width, rect.height));
         image->setFillColor(theme::backdropTint());   // texture modulation: the artwork itself is dimmed
         image->setVisibility(Visibility::Hidden);
@@ -506,36 +707,8 @@ namespace ui {
         shade->setFillColor(theme::withAlpha(theme::backdropShade(), shadeAlpha));
     }
 
-    void Backdrop::setAmbient(const Color &color, const FloatRect &core, float fadeLeft, float fadeRight, float fadeY) {
+    void Backdrop::setPlain() {
         hide();
-        glow->setVisibility(Visibility::Hidden);
-        const float coreRight = std::min(getSize().x, core.left + core.width);
-        const float right = std::min(getSize().x, coreRight + fadeRight);
-        const float x0 = std::max(0.0f, core.left - fadeLeft);
-        const float y0 = core.top - fadeY;
-        const float h = core.height + 2 * fadeY;
-        // the solid tint behind the poster, over its height plus both vertical fades
-        washField->setFillColor(color);
-        washField->setPosition(core.left, y0);
-        washField->setSize(std::max(1.0f, coreRight - core.left), h);
-        washField->setVisibility(Visibility::Visible);
-        // eased out to the left and to the right (in its own colour: alpha to 0) ...
-        if (core.left - x0 >= 1) {
-            refade(washFade, FloatRect(x0, y0, core.left - x0, h), color, Edge::Right);
-            washFade->setVisibility(Visibility::Visible);
-        }
-        if (right - coreRight >= 1) {
-            refade(ambientRight, FloatRect(coreRight, y0, right - coreRight, h), color, Edge::Left);
-            ambientRight->setVisibility(Visibility::Visible);
-        }
-        // ... and above / below: the page colour eased over it, so the corners round off as well
-        if (fadeY >= 1) {
-            refade(ambientTop, FloatRect(x0, y0, right - x0, fadeY), theme::background(), Edge::Top);
-            refade(ambientBottom, FloatRect(x0, core.top + core.height, right - x0, fadeY), theme::background(),
-                   Edge::Bottom);
-            ambientTop->setVisibility(Visibility::Visible);
-            ambientBottom->setVisibility(Visibility::Visible);
-        }
         washed = false;   // the next set() lays its own field out again
     }
 
@@ -556,10 +729,6 @@ namespace ui {
         posterBottom->setVisibility(Visibility::Hidden);
         washField->setVisibility(Visibility::Hidden);
         washFade->setVisibility(Visibility::Hidden);
-        ambientRight->setVisibility(Visibility::Hidden);
-        ambientTop->setVisibility(Visibility::Hidden);
-        ambientBottom->setVisibility(Visibility::Hidden);
-        glow->setVisibility(Visibility::Visible);
         info = Shown();
     }
 
@@ -575,9 +744,6 @@ namespace ui {
             hide();   // `shown` stays referenced by the hidden shape until something else is shown
             return;
         }
-        ambientRight->setVisibility(Visibility::Hidden);    // an ambient tint (setAmbient) ends with real artwork
-        ambientTop->setVisibility(Visibility::Hidden);
-        ambientBottom->setVisibility(Visibility::Hidden);
         const bool wantWash = art == Art::Poster && style.washLength > 0 && average != nullptr;
         if (texture == shown && art == info.art && !recrop && image->isVisible() && wantWash == washed) {
             return;
@@ -627,7 +793,6 @@ namespace ui {
         shade->setPosition(d.x, d.y);
         image->setVisibility(Visibility::Visible);
         shade->setVisibility(Visibility::Visible);
-        glow->setVisibility(Visibility::Hidden);
 
         washed = wantWash;
         if (washed) {

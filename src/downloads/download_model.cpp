@@ -16,7 +16,7 @@ namespace dl {
         const char *STATE_KEYS[] = {"queued", "downloading", "paused", "completed", "failed", "waiting", "cancelled"};
         const char *PROBLEM_KEYS[] = {"", "network", "http_auth", "http_forbidden", "http_not_found", "http_server",
                                       "no_space", "storage", "file_too_large", "size_mismatch", "restart_needed",
-                                      "profile_missing", "file_missing"};
+                                      "profile_missing", "file_missing", "no_peers", "torrent_invalid"};
 
         bool parseInt64(const std::string &s, size_t &pos, int64_t &out) {
             size_t start = pos;
@@ -135,7 +135,7 @@ namespace dl {
     }
 
     Problem problemFromKey(const std::string &key) {
-        for (int i = 1; i < 13; i++) {
+        for (int i = 1; i < (int) (sizeof(PROBLEM_KEYS) / sizeof(PROBLEM_KEYS[0])); i++) {
             if (key == PROBLEM_KEYS[i]) {
                 return (Problem) i;
             }
@@ -196,6 +196,11 @@ namespace dl {
             o.set("createdAt", json::Value::makeInt(it.createdAt));
             o.set("completedAt", json::Value::makeInt(it.completedAt));
             o.set("order", json::Value::makeInt(it.order));
+            if (it.isTorrent()) {
+                o.set("torrent", json::Value::makeString(it.torrent));
+                o.set("torrentFile", json::Value::makeInt(it.torrentFile));
+                o.set("torrentName", json::Value::makeString(it.torrentName));
+            }
             list.push(std::move(o));
         }
         root.set("items", std::move(list));
@@ -270,6 +275,13 @@ namespace dl {
             it.createdAt = o["createdAt"].asInt();
             it.completedAt = o["completedAt"].asInt();
             it.order = o["order"].asInt();
+            it.torrent = o["torrent"].asString();
+            if (!it.torrent.empty() && it.torrent.compare(0, 8, "magnet:?") != 0) {
+                skipped++;   // not an address this build wrote
+                continue;
+            }
+            it.torrentFile = (int) std::max<int64_t>(-1, std::min<int64_t>(o["torrentFile"].asInt(-1), 100000));
+            it.torrentName = o["torrentName"].asString().substr(0, 500);
             if (it.state == State::Cancelled) {
                 continue;
             }

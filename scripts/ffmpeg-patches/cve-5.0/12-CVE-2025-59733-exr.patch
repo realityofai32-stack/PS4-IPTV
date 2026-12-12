@@ -1,0 +1,36 @@
+From 0469d68acb52081ca8385b844b9650398242be0f Mon Sep 17 00:00:00 2001
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 9 Aug 2025 14:05:19 +0200
+Subject: [PATCH] avcodec/exr: Check for pixel type consistency in DWA
+
+Fixes: out of array access
+Fixes: BIGSLEEP-436511754/testcase.exr
+
+Found-by: Google Big Sleep
+Signed-off-by: Michael Niedermayer <michael@niedermayer.cc>
+---
+ libavcodec/exr.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/libavcodec/exr.c b/libavcodec/exr.c
+index dea612a42b910..67f971ff35032 100644
+--- a/libavcodec/exr.c
++++ b/libavcodec/exr.c
+@@ -2086,6 +2086,17 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *picture,
+     if ((ret = decode_header(s, picture)) < 0)
+         return ret;
+ 
++    if (s->compression == EXR_DWAA ||
++        s->compression == EXR_DWAB) {
++        for (int i = 0; i<s->nb_channels; i++) {
++            EXRChannel *channel = &s->channels[i];
++            if (channel->pixel_type != s->pixel_type) {
++                avpriv_request_sample(s->avctx, "mixed pixel type DWA");
++                return AVERROR_PATCHWELCOME;
++            }
++        }
++    }
++
+     switch (s->pixel_type) {
+     case EXR_HALF:
+         if (s->channel_offsets[3] >= 0) {

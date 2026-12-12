@@ -18,7 +18,9 @@ public:
 
     static const int FORMAT_VERSION = 2;
 
-    // <dataDir>/cache/images/ belongs to the image cache (images::DiskCache): clearAll() leaves it alone
+    // <dataDir>/cache/images/ belongs to the image cache (images::DiskCache): clearAll() leaves it alone.
+    // <dataDir>/cache/subtitles/ (player/external_subtitles.h: converted copies) is emptied by clearAll() like a
+    // profile folder; that is intended (the copies are made again when a title plays).
     static constexpr const char *IMAGE_DIR = "images";
 
     struct Meta {

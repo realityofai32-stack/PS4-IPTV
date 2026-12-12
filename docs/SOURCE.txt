@@ -1,0 +1,22 @@
+V7 Player - where the source code is
+====================================
+
+V7 Player (Lite and Premium) is free software under the GNU General Public License, version 3 or (at your option)
+any later version: see LICENSE.txt in this package. The third-party components it contains, and their licences, are
+listed in NOTICE.txt.
+
+Both editions are built from the same source code. The Corresponding Source of every published package - this
+program's source, the changes it makes to mpv, FFmpeg, libtorrent, libass, FreeType, FriBidi and stb_image, the build
+scripts and the exact third-party source archives it was built from - is published with each release, next to the
+packages:
+
+    https://github.com/realityofai32-stack/PS4-IPTV/releases
+
+    V7-Player-<version>-source.tar.xz   (made by scripts/make-source-bundle.sh; SHA256SUMS.txt lists its checksum)
+
+Whoever received this package, free or paid, may get that source at no charge, and may study, change and share the
+program - and copies of this package - under the terms of the GPL. Buying V7 Player Premium pays for its making and
+support; it does not limit those rights. There is no licence key, account or online activation.
+
+This package contains no channels, films, series, accounts or playlists: V7 Player plays what the viewer's own
+sources provide.

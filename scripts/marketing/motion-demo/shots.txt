@@ -1,0 +1,7 @@
+# name  file (relative to the workdir)  start(s)  duration(s)
+bbb-meadow   dl-blender/big_buck_bunny_1080p_h264.mov   2.5    9
+tos-walk     dl-blender/ToS-4k-1920.mov                 262.5  7
+tos-orbit    dl-blender/ToS-4k-1920.mov                 270.5  8
+bbb-bunny    dl-blender/big_buck_bunny_1080p_h264.mov   64.2   5
+sintel-dragon sintel-trailer-1080p.mp4                  31.6   4
+sintel-desert sintel-trailer-1080p.mp4                  35.9   4

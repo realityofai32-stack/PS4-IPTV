@@ -1,0 +1,33 @@
+V7 Player NG6 console validation
+
+Install Player 00.56 only (no GPU LAB this time) and check the NG6 ID in
+Settings. The USB folder validation-media-ng4 is unchanged: keep it at the
+root of the drive.
+
+1. Startup crash (Cinema + smoothing chosen before playback). Do this three
+   times, closing V7 completely in between (PS button > Close Application):
+   start V7, set Settings > Playback > Picture to Cinema and Motion
+   smoothing to Double, then open the provider episode that crashed and let
+   it resume. Play 30 s, seek once. A crash only happens on the first
+   playback after V7 starts, so each try needs a fresh start.
+   If V7 closes: start it again and export the log at once
+   (Settings > Diagnostics > Copy log to USB).
+
+2. Console test, from a fresh start of V7 without playing anything first:
+   Settings > Advanced > Console test, then Options (focus set). The first
+   two stages start with Cinema + Double and Cinema + Match before any video
+   processing has run; their log line must say "first video processing
+   since V7 started: yes". The GPU stages come last and run only while the
+   ones before them were safe.
+   If the console freezes or a GPU stage closes V7: restart the console if
+   needed, start V7, open the Console test again and press Options to go on.
+   Triangle requeues failures, Circle stops and keeps the progress.
+
+3. Only if the stage "GPU drawing: live football" passed: turn on
+   Settings > Playback > Motion smoothing on the GPU, then play a 1080p
+   football channel with Sports and Double, then with Match screen, 2 min
+   each. Change channel once and come back. Note any stutter, delay or
+   picture fault, then turn the setting off again.
+
+4. Copy the log to USB. Bring the drive with the files V7-NG6-*-results.txt,
+   console-NG6-*-journal.txt and V7-Player-log-*.txt.

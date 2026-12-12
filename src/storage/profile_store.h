@@ -55,6 +55,9 @@ public:
 
     void setLastStatus(const std::string &id, const std::string &status, int64_t now);
 
+    // a Stremio source's role ("subtitles" / ""); other source types are left unchanged
+    void setAddonRole(const std::string &id, const std::string &role);
+
     std::string path() const;
 
     // serialization (exposed for tests)

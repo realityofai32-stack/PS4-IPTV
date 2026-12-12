@@ -1,0 +1,7 @@
+wait 6
+shot home
+press up 2
+press right 10
+wait 1
+shot settings-label
+quit

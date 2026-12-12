@@ -57,6 +57,7 @@ namespace stability {
                 {"cache", "yes"},
                 {"cache-secs", seconds},
                 {"demuxer-max-bytes", maxBytes},
+                {"demuxer-max-back-bytes", "50MiB"},   // mpv's default, stated: vodOptions() changes it
                 {"cache-pause", "yes"},
                 {"cache-pause-initial", initial},
                 {"cache-pause-wait", wait},
@@ -67,13 +68,35 @@ namespace stability {
         };
     }
 
+    Options vodOptions(StabilityPreset p) {
+        Options list = mpvOptions(p);
+        const char *forward = p == StabilityPreset::Fast ? "64MiB" : p == StabilityPreset::MaxStability ? "128MiB" : "96MiB";
+        for (auto &o: list) {
+            if (o.first == "demuxer-max-bytes") {
+                o.second = forward;
+            } else if (o.first == "demuxer-max-back-bytes") {
+                o.second = "18MiB";
+            }
+        }
+        return list;
+    }
+
+    Options decoderQueueOptions() {
+        return {{"vd-queue-enable", "yes"}, {"vd-queue-max-samples", "12"}, {"vd-queue-max-bytes", "48MiB"},
+                {"vd-queue-max-secs", "0.6"}};
+    }
+
     const std::vector<std::string> &verifiedOptionNames() {
         static const std::vector<std::string> names = {
-                "cache", "cache-secs", "demuxer-max-bytes", "cache-pause", "cache-pause-initial",
+                "cache", "cache-secs", "demuxer-max-bytes", "demuxer-max-back-bytes", "cache-pause", "cache-pause-initial",
                 "cache-pause-wait", "network-timeout", "stream-lavf-o", "demuxer-lavf-o"};
         return names;
     }
 
+    // NG20: the first HTTP 403 of a channel is tried again after 2 s. Most are a provider's connection limit still
+    // counting the connection just closed (a channel switch, a dropped stream). Until NG19-FIX1 the console never saw
+    // the 403 (mpv's messages did not reach the app) and re-opened after the first reconnect delay; with the messages
+    // the 10 s countdown would have made every such switch slower. Further 403s wait as before.
     Policy policy(StabilityPreset p) {
         Policy pol;
         switch (p) {
@@ -83,7 +106,7 @@ namespace stability {
                 pol.openTimeout = 15;
                 pol.maxAttempts = 3;
                 pol.reconnectDelays = {0.5, 2, 5};
-                pol.refusedDelays = {8, 15, 25};
+                pol.refusedDelays = {2, 8, 15, 25};
                 break;
             case StabilityPreset::MaxStability:
                 pol.stallReconnect = 18;
@@ -91,7 +114,7 @@ namespace stability {
                 pol.openTimeout = 40;
                 pol.maxAttempts = 8;
                 pol.reconnectDelays = {2, 4, 8, 12, 20, 30};
-                pol.refusedDelays = {10, 20, 30};
+                pol.refusedDelays = {2, 10, 20, 30};
                 break;
             default:
                 pol.stallReconnect = 10;
@@ -99,7 +122,7 @@ namespace stability {
                 pol.openTimeout = 25;
                 pol.maxAttempts = 5;
                 pol.reconnectDelays = {1, 3, 6, 10, 15};
-                pol.refusedDelays = {10, 20, 30};
+                pol.refusedDelays = {2, 10, 20, 30};
                 break;
         }
         return pol;

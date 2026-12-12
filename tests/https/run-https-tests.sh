@@ -8,7 +8,7 @@ export LC_ALL=C
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$REPO/tests/https/build-host-tls-stack.sh"
 T="$REPO/build/host-tls"
-OUT="$REPO/build/https-it"
+OUT="${V7_TEST_OUT:-$REPO/build/https-it}"
 mkdir -p "$OUT"
 FF="$T/ffmpeg"
 g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -pthread ${SANITIZE:-} \

@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "source_service.h"
 #include "../images/lru_cache.h"
@@ -77,6 +78,19 @@ public:
 
     const SectionStatus &seriesStatus() const { return seriesState; }
 
+    // NG28: a Stremio category's next page, when it has one (the browser asks as the selection nears the category's
+    // end: the titles arrive before they are reached). categoryId "": the first category with more (the "All" row).
+    // At most one page at a time per section; after a failure not again for MORE_RETRY seconds. false: nothing asked.
+    bool loadMore(const iptv::Profile &profile, bool movies, const std::string &categoryId);
+
+    // NG28: the category has more titles at its source ("" : any category)
+    bool hasMore(bool movies, const std::string &categoryId) const;
+
+    // NG28: a page of the section is being read
+    bool loadingMore(bool movies) const { return (movies ? moviePaging : seriesPaging).busy; }
+
+    static constexpr double MORE_RETRY = 10;
+
     // details: request (no-op when cached or in flight), then read
     void requestMovieInfo(const iptv::Profile &profile, const std::string &streamId);
 
@@ -102,9 +116,29 @@ private:
 
     void refresh(const iptv::Profile &profile, bool movies);
 
-    void store(std::shared_ptr<iptv::MovieCatalog> c) { movieCatalog = std::move(c); }
+    void store(std::shared_ptr<iptv::MovieCatalog> c) {
+        movieCatalog = std::move(c);
+        moviePaging.version++;
+    }
 
-    void store(std::shared_ptr<iptv::SeriesCatalog> c) { seriesCatalog = std::move(c); }
+    void store(std::shared_ptr<iptv::SeriesCatalog> c) {
+        seriesCatalog = std::move(c);
+        seriesPaging.version++;
+    }
+
+    // NG28: where the catalog's categories go on (a new catalog brings its own)
+    struct Paging {
+        std::vector<sources::PageCursor> next;   // categories with more pages, in the catalog's order
+        bool busy = false;
+        unsigned version = 0;                    // bumps whenever the catalog is replaced
+        double retryAt = 0;                      // after a failed page (monotonic seconds)
+        int pages = 0, added = 0;                // read since the catalog was loaded (log)
+    };
+
+    void setPaging(bool movies, std::vector<sources::PageCursor> more);
+
+    template<typename Catalog>
+    void more(const iptv::Profile &profile, bool movies, const sources::PageCursor &cursor);
 
     SourceService &xtream;   // routes to the Xtream or the Stalker service by the profile's source type
     std::string dir;
@@ -112,6 +146,7 @@ private:
     std::shared_ptr<iptv::SeriesCatalog> seriesCatalog = std::make_shared<iptv::SeriesCatalog>();
     SectionStatus movieState;
     SectionStatus seriesState;
+    Paging moviePaging, seriesPaging;
     images::LruCache<std::shared_ptr<const iptv::MovieInfo>> movieInfos{64, 4ll * 1024 * 1024};
     images::LruCache<std::shared_ptr<const iptv::SeriesInfo>> seriesInfos{12, 8ll * 1024 * 1024};
     std::set<std::string> inFlight;                       // "m<id>" / "s<id>"

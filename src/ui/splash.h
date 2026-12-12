@@ -6,8 +6,8 @@
 // over that screen (App::run). It never makes startup wait: there is no minimum time, a fast start shows it for a
 // moment only. While startup runs, App draws a frame between startup stages (at most 30 per second); every motion
 // is a function of the time since the screen appeared, so frames drawn at uneven intervals stay coherent.
-// Its first frame is the same picture as the package's start image (sce_sys/pic1.png, V7 Blue): only the accent
-// colour changes when the app takes over from the system.
+// The console shows the package's start image (sce_sys/pic1.png) before any of this runs: a neutral page with the
+// monogram in the same place (brand_art startImage), so no other accent flashes before the saved one.
 
 #ifndef PS4IPTV_UI_SPLASH_H
 #define PS4IPTV_UI_SPLASH_H

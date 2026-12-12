@@ -3,8 +3,7 @@
 // One description, three uses:
 //   - the in-app loading screen (ui/splash.h): drawn with the accent the user chose (Settings > Appearance),
 //     animated by time;
-//   - the PS4 package images, sce_sys/pic1.png (the system's start image: the loading screen's first frame in
-//     V7 Blue) and sce_sys/icon0.png, rasterized on the host by assets/make_brand.sh from these same triangles,
+//   - the PS4 package images, sce_sys/pic1.png (the system's start image: a neutral page and monogram) and sce_sys/icon0.png, rasterized on the host by assets/make_brand.sh from these same triangles,
 //     so the system image and the app's first frame line up;
 //   - the V7 monogram of ui::BrandMark (headers, navigation, onboarding): the same pieces as flat shapes.
 //
@@ -88,8 +87,12 @@ namespace brandart {
         void waves(Mesh &out, const Colors &c, double t);
         // the loading dots at time t
         void dots(Mesh &out, const Colors &c, double t);
-        // everything, in drawing order; frame(V7 Blue, 0) is the package start image
+        // everything, in drawing order
         void frame(Mesh &out, const Colors &c, double t);
+        // the package start image (sce_sys/pic1.png). The console shows it before any of V7's code runs, so it cannot
+        // follow the saved accent: the plain page and a neutral grey monogram exactly where logo() draws the themed
+        // one. No light or dots, so no accent colour appears before the user's own.
+        void startImage(Mesh &out);
 
         // a wave's centre line at x (px) and time t: for tests (the drift stays within WAVE_AMPLITUDE)
         float waveY(int wave, float x, double t);
@@ -102,6 +105,10 @@ namespace brandart {
         constexpr int SIZE = 512;
         constexpr float LOGO_H = 200.0f;                    // monogram height (370 px wide)
         void frame(Mesh &out, const Colors &c);
+        // NG25: V7 Player Premium's icon: the same picture in champagne gold, with a short gold rule under the
+        // monogram (Lite keeps frame() with V7 White)
+        void premiumFrame(Mesh &out);
+        Colors premiumColors();
     }
 }
 

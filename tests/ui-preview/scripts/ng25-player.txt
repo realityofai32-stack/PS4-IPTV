@@ -1,0 +1,24 @@
+wait 7
+press up 1
+press right 1
+press x 1
+wait 5
+press down 1
+press x 1
+wait 4
+press right 1
+press x 1
+wait 3
+press left 1
+press x 1
+wait 8
+press options 1
+wait 1
+shot player-menu
+press x 1
+wait 1
+shot audio-menu
+press down 3
+wait 1
+shot audio-menu-2
+quit

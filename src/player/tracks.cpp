@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 
 #include "tracks.h"
@@ -17,7 +18,7 @@ namespace tracks {
         // cannot draw (and Arabic / Hebrew, which would also need shaping and right-to-left layout) show the
         // language's name in the UI language instead of empty boxes.
         const Language LANGUAGES[] = {
-                {"tur", "tr tur turkish t\xC3\xBCrk\xC3\xA7" "e", "T\xC3\xBCrk\xC3\xA7" "e", nullptr},
+                {"tur", "tr tur turkish turkce t\xC3\xBCrk\xC3\xA7" "e", "T\xC3\xBCrk\xC3\xA7" "e", nullptr},
                 {"eng", "en eng english \xC4\xB0ngilizce ingilizce", "English", nullptr},
                 {"deu", "de deu ger german almanca deutsch", "Deutsch", nullptr},
                 {"fra", "fr fra fre french frans\xC4\xB1zca français francais", "Fran\xC3\xA7" "ais", nullptr},
@@ -77,6 +78,22 @@ namespace tracks {
             return out;
         }
 
+        // lower case including the Turkish capitals ("TÜRKÇE", "İNGİLİZCE"), which have two bytes each
+        std::string fold(const std::string &s) {
+            static const struct {
+                const char *upper;
+                const char *lower;
+            } LETTERS[] = {{"\xC4\xB0", "i"}, {"\xC3\x9C", "\xC3\xBC"}, {"\xC3\x87", "\xC3\xA7"},
+                           {"\xC3\x96", "\xC3\xB6"}, {"\xC5\x9E", "\xC5\x9F"}, {"\xC4\x9E", "\xC4\x9F"}};
+            std::string out = lower(s);
+            for (const auto &l: LETTERS) {
+                for (size_t at = out.find(l.upper); at != std::string::npos; at = out.find(l.upper, at)) {
+                    out.replace(at, 2, l.lower);
+                }
+            }
+            return out;
+        }
+
         std::string trim(const std::string &s) {
             size_t b = s.find_first_not_of(" \t");
             if (b == std::string::npos) {
@@ -86,7 +103,7 @@ namespace tracks {
         }
 
         const Language *find(const std::string &code) {
-            std::string c = lower(trim(code));
+            std::string c = fold(trim(code));
             // "en-US", "pt_BR": the primary subtag decides
             size_t sep = c.find_first_of("-_");
             if (sep != std::string::npos && sep > 0) {
@@ -129,6 +146,14 @@ namespace tracks {
         return l ? l->code : c;
     }
 
+    bool isKnownLanguage(const std::string &code) {
+        std::string c = lower(trim(code));
+        if (c.empty() || c == "und" || c == "mul" || c == "zxx" || c == "mis" || c == "unknown") {
+            return false;
+        }
+        return find(c) != nullptr;
+    }
+
     std::string languageName(const std::string &code) {
         std::string c = normalizeLanguage(code);
         if (c.empty()) {
@@ -162,12 +187,62 @@ namespace tracks {
         }
         // untagged track named after its language ("İngilizce", "English"): use the name
         const Language *l = find(t.title);
-        return l ? l->code : "";
+        if (l) {
+            return l->code;
+        }
+        // ... or with words around it ("Türkçe Dublaj", "TÜRKÇE 5.1"): only a full language name counts (a code like
+        // "de" is a word in other languages), and only when the title names one language - otherwise it stays unknown
+        const std::string title = fold(t.title);
+        const Language *found = nullptr;
+        size_t at = 0;
+        while (at < title.size()) {
+            auto inWord = [](unsigned char c) { return (c >= 'a' && c <= 'z') || c >= 0x80; };
+            size_t end = at;
+            while (end < title.size() && inWord((unsigned char) title[end])) {
+                end++;
+            }
+            if (end - at >= 5) {
+                const Language *named = find(title.substr(at, end - at));
+                if (named != nullptr) {
+                    if (found != nullptr && found != named) {
+                        return "";
+                    }
+                    found = named;
+                }
+            }
+            at = end + 1;
+        }
+        return found ? found->code : "";
     }
 
     bool isCommentary(const Track &t) {
         return contains(t.title, "comment") || contains(t.title, "kommentar") || contains(t.title, "yorum")
                || contains(t.title, "comentario") || contains(t.title, "commento");
+    }
+
+    bool isDescription(const Track &t) {
+        // narration of the picture for blind and partially sighted viewers (an extra track in many films)
+        if (t.kind != Kind::Audio) {
+            return false;
+        }
+        const std::string title = fold(t.title);
+        for (const char *part: {"audio description", "audio-description", "audiodescription", "audiodeskription",
+                                "audio described", "descriptive", "described video", "visually impaired",
+                                "sesli betimleme", "betimlemeli", "audiodescripci", "audiodescrizione",
+                                "audiodescri\xC3\xA7\xC3\xA3o", "audiodescripcao"}) {
+            if (title.find(part) != std::string::npos) {
+                return true;
+            }
+        }
+        // "AD" as a word of its own ("English AD", "[AD]"), never inside one ("ADVENTURE")
+        const std::string raw = t.title;
+        for (size_t at = raw.find("AD"); at != std::string::npos; at = raw.find("AD", at + 1)) {
+            auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (unsigned char) c >= 0x80; };
+            if ((at == 0 || !letter(raw[at - 1])) && (at + 2 >= raw.size() || !letter(raw[at + 2]))) {
+                return true;
+            }
+        }
+        return normalizeLanguage(t.lang) == "qad";   // the pseudo-language some services tag it with
     }
 
     std::string codecName(const std::string &codec) {
@@ -179,7 +254,10 @@ namespace tracks {
                      {"vorbis", "Vorbis"}, {"flac", "FLAC"}, {"subrip", "SRT"}, {"srt", "SRT"}, {"ass", "ASS"},
                      {"ssa", "SSA"}, {"webvtt", "WebVTT"}, {"mov_text", "Text"}, {"text", "Text"},
                      {"hdmv_pgs_subtitle", "PGS"}, {"dvd_subtitle", "VobSub"}, {"dvb_subtitle", "DVB"},
-                     {"dvb_teletext", "Teletext"}};
+                     {"dvb_teletext", "Teletext"}, {"sami", "SAMI"}, {"subviewer", "SubViewer"},
+                     {"mpl2", "MPL2"}, {"vplayer", "VPlayer"}, {"microdvd", "MicroDVD"},
+                     {"arib_caption", "ARIB"}, {"hdmv_text_subtitle", "Blu-ray text"}, {"ttml", "TTML"},
+                     {"eia_608", "CEA-608"}};
         std::string c = lower(codec);
         if (c.compare(0, 4, "pcm_") == 0) {
             return "PCM";
@@ -194,6 +272,45 @@ namespace tracks {
             up += (char) ((ch >= 'a' && ch <= 'z') ? ch - 'a' + 'A' : ch);
         }
         return up;
+    }
+
+    bool canShowSubtitle(const std::string &codec) {
+        const std::string c = lower(codec);
+        return c != "dvb_teletext" && c != "arib_caption" && c != "hdmv_text_subtitle" && c != "ttml";
+    }
+
+    bool isTextSubtitle(const std::string &codec) {
+        const std::string c = lower(codec);
+        return c == "subrip" || c == "srt" || c == "ass" || c == "ssa" || c == "webvtt" || c == "mov_text"
+               || c == "text" || c == "microdvd" || c == "subviewer" || c == "subviewer1" || c == "sami"
+               || c == "realtext" || c == "mpl2" || c == "vplayer" || c == "pjs" || c == "jacosub"
+               || c == "stl" || c == "eia_608";
+    }
+
+    int subtitleCodepage(const std::string &trackLang, bool turkishUi) {
+        const std::string l = normalizeLanguage(trackLang);
+        static const char *const CYRILLIC[] = {"rus", "ukr", "bel", "bul", "mkd", "kaz", "kir", "tat", "mon"};
+        static const char *const CENTRAL[] = {"pol", "ces", "slk", "hun", "slv", "hrv", "srp", "bos", "ron", "sqi"};
+        if (l == "tur" || l == "aze") {
+            return 1254;
+        }
+        for (const char *c: CYRILLIC) {
+            if (l == c) {
+                return 1251;
+            }
+        }
+        for (const char *c: CENTRAL) {
+            if (l == c) {
+                return 1250;
+            }
+        }
+        if (l == "ell") {
+            return 1253;
+        }
+        if (l.empty() || !isKnownLanguage(l)) {
+            return turkishUi ? 1254 : 1252;
+        }
+        return 1252;
     }
 
     std::string channelsName(int channels) {
@@ -223,6 +340,8 @@ namespace tracks {
         }
         if (isCommentary(t)) {
             name = i18n::tr("track.commentary", {name});
+        } else if (isDescription(t)) {
+            name = i18n::tr("track.description", {name});
         } else if (t.forced) {
             name = i18n::tr("track.forced", {name});
         }
@@ -243,9 +362,22 @@ namespace tracks {
             if (c == "hdmv_pgs_subtitle" || c == "dvd_subtitle" || c == "dvb_subtitle") {
                 add(i18n::tr("track.image"));
             }
+            if (!canShowSubtitle(c)) {
+                add(i18n::tr("track.unsupported"));
+            }
         }
         if (t.external) {
             add(i18n::tr("track.external"));
+            // where it came from ("Movie.tr.srt", an add-on's release name), unless the label already shows that
+            // text or it only names a language
+            std::string title = trim(t.title);
+            if (!title.empty() && !languageName(effectiveLanguage(t)).empty() && find(title) == nullptr) {
+                size_t cut = std::min(title.size(), (size_t) 80);
+                while (cut > 0 && cut < title.size() && ((unsigned char) title[cut] & 0xC0) == 0x80) {
+                    cut--;   // never inside a UTF-8 sequence
+                }
+                add(title.substr(0, cut));
+            }
         }
         return d;
     }
@@ -253,45 +385,45 @@ namespace tracks {
     int chooseAudio(const std::vector<Track> &list, const std::string &preferredLang) {
         std::vector<const Track *> audio;
         for (const auto &t: list) {
-            if (t.kind == Kind::Audio && !isCommentary(t)) {
+            if (t.kind == Kind::Audio && !isCommentary(t) && !isDescription(t)) {
                 audio.push_back(&t);
             }
         }
         if (audio.empty()) {
             for (const auto &t: list) {
                 if (t.kind == Kind::Audio) {
-                    audio.push_back(&t);   // only commentary tracks: still play something
+                    audio.push_back(&t);   // only commentary / description tracks: still play something
                 }
             }
         }
         if (audio.empty()) {
             return -1;
         }
+        // the better of two equally suitable tracks: the file's default, then the one mpv selected, then the earlier.
+        // mpv's selection matters for HLS: every variant can bring its own copy of the sound, and mpv selects the
+        // copy that belongs to the picture it plays (another variant's sound loses sync and ends the stream early)
+        auto better = [](const Track *a, const Track *b) {
+            return b == nullptr || (a->isDefault != b->isDefault ? a->isDefault : a->selected && !b->selected);
+        };
         std::string pref = normalizeLanguage(preferredLang);
-        if (!pref.empty()) {
-            const Track *match = nullptr;
-            for (const Track *t: audio) {
-                if (effectiveLanguage(*t) == pref && (match == nullptr || (t->isDefault && !match->isDefault))) {
-                    match = t;
-                }
-            }
-            if (match) {
-                return match->id;
-            }
-        }
+        const Track *match = nullptr;
+        const Track *best = nullptr;
         for (const Track *t: audio) {
-            if (t->isDefault) {
-                return t->id;
+            if (!pref.empty() && effectiveLanguage(*t) == pref && better(t, match)) {
+                match = t;
+            }
+            if (better(t, best)) {
+                best = t;
             }
         }
-        return audio[0]->id;
+        return (match ? match : best)->id;
     }
 
     int chooseSubtitle(const std::vector<Track> &list, SubtitleMode mode, const std::string &subtitleLang,
                        const std::string &audioLang) {
         std::vector<const Track *> subs;
         for (const auto &t: list) {
-            if (t.kind == Kind::Subtitle) {
+            if (t.kind == Kind::Subtitle && canShowSubtitle(t.codec)) {
                 subs.push_back(&t);
             }
         }
@@ -359,16 +491,5 @@ namespace tracks {
             }
         }
         return nullptr;
-    }
-
-    std::vector<std::pair<std::string, std::string>> appearanceOptions(int size, int position, bool shadow) {
-        const char *scale = size <= 0 ? "0.8" : size == 1 ? "1.0" : "1.3";
-        const char *pos = position == 1 ? "88" : "100";   // percent of the screen height (mpv sub-pos)
-        return {
-                {"sub-scale", scale},
-                {"sub-pos", pos},
-                {"sub-shadow-offset", shadow ? "2" : "0"},
-                {"sub-shadow-color", shadow ? "#C0000000" : "#80F0F0F0"},   // the second value is mpv's default
-        };
     }
 }

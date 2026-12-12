@@ -27,13 +27,27 @@ namespace screens {
     // empty profile id = add a new profile; playlist profiles open the playlist editor
     Screen *makeProfileEdit(App &app, const iptv::Profile &profile);
 
+    // NG27-FIX1 Stremio: the source chooser's card: the Stremio source's account and add-ons when it exists, the ways
+    // to sign in (phone / e-mail) or to start without an account otherwise
+    void openStremio(App &app);
+
+    // the Stremio source's account (sign in / out, sync) and add-ons (on / off, add by address, remove)
+    Screen *makeStremioManager(App &app);
+
+    // signing in with a phone: Stremio's own link (QR code + short code); onKey(key) once signed in
+    Screen *makeStremioLink(App &app, std::function<void(const std::string &key)> onKey);
+
     // M3U / M3U8 playlist source: name, playlist URL, optional User-Agent; tested before it is saved
     Screen *makePlaylistEdit(App &app, const iptv::Profile &profile);
 
     // counts of the playlist on screen (never URLs or credentials) + Refresh Playlist
     Screen *makePlaylistInfo(App &app);
 
-    Screen *makeConnect(App &app, const iptv::Profile &profile);
+    // previousId (NG28-FIX1, Home's source selector): when this source cannot be opened, Back offers that one
+    Screen *makeConnect(App &app, const iptv::Profile &profile, const std::string &previousId = "");
+
+    // NG28-FIX1: Home's source selector (the navigation's source chip): the saved sources, switch without a restart
+    Screen *makeSourceSwitcher(App &app);
 
     Screen *makeHome(App &app);
 
@@ -74,7 +88,16 @@ namespace screens {
         // Local Media: a file from the console's storage, played with the same player and options but outside any
         // source (no progress, history, favorites or next episode); localPath holds the file
         bool localMedia = false;
+        // Local Media .strm file (localmedia::parseStreamLink): the address it holds, played instead of localPath (the
+        // .strm file stays the item; subtitle files named like it are loaded)
+        std::string streamUrl;
+        // Stremio add-ons: a stream picked on the details page (the player's stream key: add-on id + what the stream
+        // says about itself); "" = the automatic choice
+        std::string pickedStream;
     };
+
+    // Discover: movies and series together as rows of posters (the add-ons' catalogs / the source's categories)
+    Screen *makeDiscover(App &app);
 
     // categories + poster grid; opening loads the catalog lazily (saved copy first)
     Screen *makeMovies(App &app);
@@ -84,6 +107,9 @@ namespace screens {
     Screen *makeMovieDetail(App &app, const iptv::Movie &movie);
 
     Screen *makeSeriesDetail(App &app, const iptv::Series &series);
+
+    // opened on a season (number) and episode (number; 0 = its first) once the episode list arrived
+    Screen *makeSeriesDetail(App &app, const iptv::Series &series, int season, int episode);
 
     // plays queue[index]; resume = continue from the saved position. Episodes: the rest of the queue
     // is offered as "next episode". onExit(id of the item playing last) runs when the user leaves.
@@ -109,22 +135,34 @@ namespace screens {
     enum class SettingsPage {
         Main,
         Storage,        // Storage & downloads: sizes, free space, deleting downloads and caches
-        Diagnostics,    // text rendering test, download diagnostics, build information
+        Diagnostics,    // Advanced: technical settings, download diagnostics, log export, build information
         Appearance      // accent color (opened again after an accent change rebuilt the screens)
     };
 
     Screen *makeSettings(App &app, SettingsPage page = SettingsPage::Main);
 
+#ifdef PS4IPTV_HWDEC_VALIDATED
+    void showTestClips(App &app);   // the checkpoint's bundled clips (Settings > Advanced)
+#endif
+
     Screen *makeAbout(App &app);
 
     // measurements of the download in progress / the last one (speeds, callbacks, flushes; no URL)
-    Screen *makeDownloadDiagnostics(App &app);
+#ifdef PS4IPTV_ENGINEERING
+    Screen *makeDownloadDiagnostics(App &app);   // NG26: engineering builds only
+#endif
 
     // Downloads: in progress / downloaded movies and episodes (works offline, from the manifest)
     Screen *makeDownloads(App &app);
 
     // deterministic text rendering check; atStartup: Cross continues to App::firstScreen()
     Screen *makeTextTest(App &app, bool atStartup);
+
+    // Settings > Diagnostics > Hardware decoder test (PS4IPTV_HWDEC builds): the decoder's native steps one at a time
+    Screen *makeHwdecTest(App &app);
+
+    // everything the console has to show, in one automatic run (HWDEC_VALIDATED builds)
+    Screen *makeConsoleTest(App &app);
 
     // modal text entry; onDone(text) only when confirmed with OK
     Screen *makeKeyboard(App &app, const std::string &title, const std::string &initial, bool password,

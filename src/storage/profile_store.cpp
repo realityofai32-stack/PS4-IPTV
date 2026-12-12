@@ -46,7 +46,7 @@ namespace {
             case iptv::SourceType::Jellyfin:
                 return !p.server.empty() && !p.username.empty();
             case iptv::SourceType::Stremio:
-                return !p.playlistUrl.empty();
+                return !p.playlistUrl.empty() || p.isStremioSource();   // NG27-FIX1: its add-ons are in its own file
             default:
                 return !p.server.empty() && !p.mac.empty();
         }
@@ -71,6 +71,9 @@ namespace {
             o.set("playlistUrl", json::Value::makeString(p.playlistUrl));
             o.set("userAgent", json::Value::makeString(p.userAgent));
             o.set("playlistChannels", json::Value::makeInt(p.playlistChannels));
+            if (p.type == iptv::SourceType::Stremio && !p.addonRole.empty()) {
+                o.set("addonRole", json::Value::makeString(p.addonRole));
+            }
         }
         o.set("createdAt", json::Value::makeInt(p.createdAt));
         o.set("lastUsedAt", json::Value::makeInt(p.lastUsedAt));
@@ -94,6 +97,7 @@ namespace {
         p.userAgent = o["userAgent"].asString();
         p.playlistChannels = (int) o["playlistChannels"].asInt(-1);
         p.mac = p.type == iptv::SourceType::Stalker ? o["mac"].asString() : "";
+        p.addonRole = p.type == iptv::SourceType::Stremio ? o["addonRole"].asString() : "";
         p.createdAt = o["createdAt"].asInt(0);
         p.lastUsedAt = o["lastUsedAt"].asInt(0);
         p.lastStatus = o["lastStatus"].asString();
@@ -420,6 +424,14 @@ bool ProfileStore::remove(const std::string &id) {
         }
     }
     return false;
+}
+
+void ProfileStore::setAddonRole(const std::string &id, const std::string &role) {
+    for (auto &p: items) {
+        if (p.id == id && p.type == iptv::SourceType::Stremio) {
+            p.addonRole = role;
+        }
+    }
 }
 
 void ProfileStore::setLastStatus(const std::string &id, const std::string &status, int64_t now) {

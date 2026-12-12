@@ -426,6 +426,32 @@ CancelToken MediaBrowserService::loadSeriesInfo(const Profile &profile, const st
     });
 }
 
+CancelToken MediaBrowserService::externalSubtitles(const Profile &profile, const std::string &itemId,
+                                                   std::function<void(std::vector<mediabrowser::ExternalSubtitle> &)> callback) {
+    auto out = std::make_shared<std::vector<mediabrowser::ExternalSubtitle>>();
+    std::shared_ptr<const Session> s = sessionFor(profile);
+    return jobs.submit(JobPriority::Normal, "mediaserver subtitles", [out, s, itemId](const CancelToken &token) {
+        if (!s) {
+            return;
+        }
+        Call c{s->base, s->headers, token};
+        http::Response r = get(c, "/Users/" + url::encode(s->userId) + "/Items/" + url::encode(itemId), MAX_ITEM_BYTES,
+                               20000);
+        if (token.canceled()) {
+            return;
+        }
+        if (!r.ok() || !mediabrowser::parseExternalSubtitles(r.body, s->base, s->token, *out)) {
+            LOG_W("mediaserver", "external subtitles: %s (HTTP %ld)", r.ok() ? "unreadable details" : http::describe(r).c_str(),
+                  r.status);
+            out->clear();
+            return;
+        }
+        LOG_I("mediaserver", "external subtitles: %zu text file(s) on the server", out->size());
+    }, [out, callback]() {
+        callback(*out);
+    });
+}
+
 std::string MediaBrowserService::streamUrl(const Profile &profile, const std::string &itemId) const {
     auto s = sessionFor(profile);
     return s ? mediabrowser::streamUrl(s->base, s->token, itemId) : "";

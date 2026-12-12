@@ -1,0 +1,51 @@
+name discover (add-ons)
+wait 7
+press up 1
+press right 1
+press x 1
+wait 5
+check down
+press x 1
+wait 4
+name movie with sources
+check right
+press x 1
+wait 3
+name source sheet
+check down
+check down
+check down
+check up
+press x 1
+wait 7
+name player options
+press options 1
+wait 1
+check down
+check down
+check up
+press down 4
+name video enhancement menu
+check x
+check down
+check down
+check up
+check up
+press x 1
+wait 1
+name picture picker
+check down
+check down
+check up
+press o 1
+wait 1
+press o 1
+wait 0.7
+name player options again
+check down
+press x 1
+wait 1.5
+name player source sheet
+check down
+check down
+check up

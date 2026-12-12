@@ -2,6 +2,7 @@
 // M3U / M3U8 playlists (playlist editor and Playlist Info: playlist_screens.cpp).
 
 #include "common.h"
+#include "../app/edition.h"
 #include "../core/format.h"
 #include "../core/url.h"
 #include "../iptv/m3u.h"
@@ -29,7 +30,10 @@ namespace {
             auto *brand = new ui::Brand(tr("app.name"), 96, theme::DISPLAY);
             brand->setPosition(std::round(cx - brand->getSize().x / 2), 210);
             add(brand);
-            auto *tag = ui::label(this, tr("app.tagline"), theme::LABEL, 0, 330, ui::Weight::Regular, theme::textMuted());
+            // NG25: the edition, in the brand's own line (a proper name, the same in every language)
+            const std::string mark = edition::CURRENT == edition::Kind::Premium ? "PREMIUM" : "LITE";   // i18n-exempt: edition names
+            auto *tag = ui::label(this, mark + "  \xC2\xB7  " + tr("app.tagline"), theme::LABEL, 0, 330, ui::Weight::Regular,
+                                  theme::textMuted());
             tag->setAlign(ui::Align::Center, theme::SCREEN_W);
             auto *t = ui::label(this, tr("onboarding.welcome"), theme::TITLE, 0, 420, ui::Weight::SemiBold);
             t->setAlign(ui::Align::Center, theme::SCREEN_W);
@@ -247,6 +251,13 @@ namespace {
         }
 
         void open(const Profile &p) {
+            if (p.isHelperAddon()) {
+                // used by the other add-ons, never opened: the current source stays the active one
+                app.push(screens::makeDialog(app, p.name, tr(p.isSubtitlesAddon() ? "stremio.subtitles_only_info"
+                                                                                   : "stremio.streams_only_info"),
+                                             {tr("common.close")}, [](int) {}));
+                return;
+            }
             app.profiles().setActive(p.id);
             app.profiles().save();
             app.replaceAll(screens::makeConnect(app, p));
@@ -330,6 +341,12 @@ namespace {
                         }
                         bool wasActive = (app.session().connected || app.session().offline) && app.session().profile.id == id;
                         bool playlist = app.profiles().find(id) && app.profiles().find(id)->isPlaylist();
+                        if (app.profiles().find(id) && app.profiles().find(id)->isStremioSource()) {
+                            // NG27-FIX1: its session ends at Stremio too; its add-ons and library file go
+                            Profile q = *app.profiles().find(id);
+                            app.stremio().signOut(q);
+                            app.stremio().forget(id);
+                        }
                         app.profiles().remove(id);
                         if (playlist) {
                             CatalogCache(APP_DATA_DIR).remove(id, M3uService::CACHE_NAME);   // the saved playlist
@@ -371,6 +388,8 @@ namespace {
             } else if (p.isStalker()) {
                 body += tr("stalker.portal_url") + "\n" + screens::hostOf(p.server) + "\n\n" + tr("stalker.mac") + "\n"
                         + stalker::maskedMac(p.mac);
+            } else if (p.isStremioSource()) {
+                body += tr("stremio.account") + "\n" + screens::sourceLocation(p);
             } else if (p.isAddon()) {
                 body += tr("stremio.address") + "\n" + screens::sourceLocation(p);
             } else {
@@ -703,6 +722,7 @@ namespace {
                 statusTitle->setText(tr("profile.connection"));
                 if (o.result.status == AuthStatus::Ok) {
                     tested = true;
+                    testedRole = o.helper ? o.role : "";
                     std::string body = tr("auth.ok") + "\n\n" + (media || addon ? o.result.account.message
                                                                                 : screens::accountSummary(o.result.account));
                     if (o.httpsWarning) {
@@ -736,6 +756,23 @@ namespace {
 
         void save() {
             Profile p = profile;
+            if (addon) {
+                p.addonRole = testedRole;
+            }
+            if (p.isHelperAddon()) {
+                // a helper add-on (subtitles / streams) is not opened as a source: back to the sources, the active one unchanged
+                std::string id = app.profiles().upsert(p, clockx::unixNow());
+                std::string err;
+                if (!app.profiles().save(&err)) {
+                    LOG_E("profiles", "save failed: %s", err.c_str());
+                    setStatus(tr("profile.save_failed"), theme::danger());
+                    return;
+                }
+                LOG_I("profiles", "profile %s saved (helper add-on)", id.c_str());
+                app.replaceAll(screens::makeProfiles(app));
+                app.toast(tr(p.isSubtitlesAddon() ? "stremio.subtitles_added" : "stremio.streams_added"), ToastKind::Success);
+                return;
+            }
             std::string id = app.profiles().upsert(p, clockx::unixNow());
             app.profiles().setActive(id);
             std::string err;
@@ -790,6 +827,7 @@ namespace {
         bool addon = false;        // Stremio add-on
         int fieldCount = 4;
         bool tested = false;
+        std::string testedRole;   // the tested source is a Stremio helper add-on: its role (subtitles / streams)
         bool testing = false;
         int focus = 0;
         screens::FieldRow *fields[4] = {};
@@ -812,6 +850,9 @@ namespace screens {
     }
 
     Screen *makeProfileEdit(App &app, const Profile &profile) {
+        if (profile.isStremioSource()) {
+            return makeStremioManager(app);   // its account and add-ons
+        }
         if (profile.isPlaylist()) {
             return makePlaylistEdit(app, profile);
         }

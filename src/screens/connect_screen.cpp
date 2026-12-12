@@ -10,6 +10,7 @@
 // the download (a failure offers Retry / Edit / Profiles; there is nothing to continue offline with).
 
 #include "common.h"
+#include "../app/source_switch.h"
 #include "../iptv/xtream.h"
 #include "../platform/clock.h"
 #include "../platform/log.h"
@@ -29,7 +30,13 @@ namespace {
 
     class ConnectScreen : public Screen {
     public:
-        ConnectScreen(App &a, const Profile &p) : Screen(a), profile(p) {
+        ConnectScreen(App &a, const Profile &p, std::string previous)
+                : Screen(a), profile(p), previousId(std::move(previous)) {
+            // NG28-FIX1: opened from Home's source selector: a failure offers to go back to the source it came from
+            const Profile *prev = previousId.empty() || previousId == p.id ? nullptr : a.profiles().find(previousId);
+            if (!prev) {
+                previousId.clear();
+            }
             ui::background(this);
             auto *t = ui::label(this, tr("connect.title", {p.name}), theme::TITLE, 0, 230, ui::Weight::SemiBold);
             t->setAlign(ui::Align::Center, theme::SCREEN_W);
@@ -70,7 +77,11 @@ namespace {
             const float gap = 24;
             float bx = (theme::SCREEN_W - (BUTTONS * bw + (BUTTONS - 1) * gap)) / 2;
             for (int i = 0; i < BUTTONS; i++) {
-                buttons[i] = new ui::Button(tr(labels[i]), FloatRect(bx + (float) i * (bw + gap), 900, bw, 80),
+                if (i == BTN_PROFILES && prev) {
+                    backText = tr("connect.back_to", {sourceswitch::shortName(prev->name, 18)});
+                }
+                const std::string text = i == BTN_PROFILES && prev ? backText : tr(labels[i]);
+                buttons[i] = new ui::Button(text, FloatRect(bx + (float) i * (bw + gap), 900, bw, 80),
                                             i == BTN_OFFLINE);
                 buttons[i]->setVisibility(Visibility::Hidden);
                 add(buttons[i]);
@@ -119,12 +130,12 @@ namespace {
                             app.push(screens::makeProfileEdit(app, profile));
                             break;
                         default:
-                            app.replaceAll(screens::makeProfiles(app));
+                            leave();
                             break;
                     }
                     return;
                 } else if (e.button == PadButton::Circle) {
-                    app.replaceAll(screens::makeProfiles(app));
+                    leave();
                     return;
                 }
                 for (int i = 0; i < BUTTONS; i++) {
@@ -133,8 +144,22 @@ namespace {
             } else if (e.button == PadButton::Circle) {
                 token.cancel();
                 LOG_I("connect", "canceled by the user");
-                app.replaceAll(screens::makeProfiles(app));
+                leave();
             }
+        }
+
+        // Back / the last button: the source the selector came from (NG28-FIX1), else the list of sources
+        void leave() {
+            const Profile *prev = previousId.empty() ? nullptr : app.profiles().find(previousId);
+            if (prev && sourceswitch::listed(*prev)) {
+                LOG_I("connect", "back to the previous source");
+                const Profile back = *prev;
+                app.profiles().setActive(back.id);
+                app.profiles().save();
+                app.replaceAll(screens::makeConnect(app, back));   // never offers to come back here: no ping-pong
+                return;
+            }
+            app.replaceAll(screens::makeProfiles(app));
         }
 
     private:
@@ -181,6 +206,53 @@ namespace {
                 startPlaylist();
                 return;
             }
+            if (profile.isStremioSource()) {
+                startStremio();
+                return;
+            }
+            authenticate();
+        }
+
+        // NG27-FIX1: the Stremio source: its account first (add-ons, library; app/stremio_account.h), then its add-ons
+        void startStremio() {
+            StremioAccount &acc = app.stremio();
+            acc.open(profile.id);
+            acc.setSession("");
+            syncNote.clear();
+            if (!profile.stremioSignedIn()) {
+                authenticate();
+                return;
+            }
+            setStep(0, State::Running, tr("stremio.syncing"));
+            token = acc.sync(profile.password, [this](const StremioAccount::SyncOutcome &o) {
+                StremioAccount &acc = app.stremio();
+                int added = 0;
+                int removed = 0;
+                acc.applySync(o, clockx::unixNow(), &added, &removed);
+                if (o.signedOut) {
+                    // signed out elsewhere (or the session ended): the add-ons added here still work
+                    acc.signOut(profile);
+                    app.profiles().upsert(profile, clockx::unixNow());
+                    app.profiles().save();
+                    syncNote = tr("stremio.session_ended");
+                } else if (o.ok) {
+                    acc.setSession(profile.password);
+                    if (!o.email.empty() && o.email != profile.username) {
+                        profile.username = o.email;
+                        app.profiles().upsert(profile, clockx::unixNow());
+                        app.profiles().save();
+                    }
+                    LOG_I("connect", "Stremio account synced: %d add-ons added, %d removed", added, removed);
+                } else {
+                    // no answer: the add-ons and library saved here (changes are sent next time)
+                    acc.setSession(profile.password);
+                    syncNote = tr("stremio.sync_failed", {o.message});
+                }
+                authenticate();
+            });
+        }
+
+        void authenticate() {
             setStep(0, State::Running, tr("connect.signing_in"));
             // the token is canceled in the destructor, so the callback never runs after this screen is gone
             token = app.sources().authenticate(profile, [this](const XtreamService::AuthOutcome &o) {
@@ -191,6 +263,26 @@ namespace {
         void onAuth(const XtreamService::AuthOutcome &o) {
             int64_t now = clockx::unixNow();
             app.profiles().setLastStatus(profile.id, o.message, now);
+            if (o.result.status == AuthStatus::Ok && o.helper) {
+                // a Stremio helper add-on (subtitles / streams; its role was lost, e.g. saved by an older build):
+                // remembered again, and
+                // the most recently used other source becomes the active one again
+                app.profiles().setAddonRole(profile.id, o.role);
+                const Profile *other = nullptr;
+                for (const auto &p: app.profiles().profiles()) {
+                    if (p.id != profile.id && !p.isHelperAddon() && (other == nullptr || p.lastUsedAt > other->lastUsedAt)) {
+                        other = &p;
+                    }
+                }
+                if (other != nullptr) {
+                    app.profiles().setActive(other->id);
+                }
+                app.profiles().save();
+                setStep(0, State::Done, o.result.account.message);
+                fail(tr(o.role == iptv::ADDON_ROLE_STREAMS ? "stremio.streams_only_info" : "stremio.subtitles_only_info"),
+                     false);
+                return;
+            }
             app.profiles().save();
             if (o.result.status != AuthStatus::Ok) {
                 setStep(0, State::Failed, o.message);
@@ -207,7 +299,13 @@ namespace {
             s.profile = profile;
             s.account = o.result.account;
             s.httpsWarning = o.httpsWarning;
-            app.library().setProfile(profile.id);
+            app.library().setProfile(iptv::libraryIdOf(profile));
+            if (profile.isStremioSource()) {
+                app.stremio().applyLibrary(app.library());   // favorites and Continue Watching of the account
+                if (!syncNote.empty()) {
+                    app.toast(syncNote, ToastKind::Error);
+                }
+            }
             app.vod().reset();   // Movies/Series of this profile load when first opened
             app.vod().setOffline(false);
             setStep(0, State::Done, !profile.hasLive() ? o.result.account.message
@@ -230,7 +328,11 @@ namespace {
             Session &s = app.session();
             s.profile = profile;
             s.offline = true;
-            app.library().setProfile(profile.id);
+            app.library().setProfile(iptv::libraryIdOf(profile));
+            if (profile.isStremioSource()) {
+                app.stremio().open(profile.id);
+                app.stremio().setSession("");   // nothing is sent while offline (changes wait in the source's file)
+            }
             app.vod().reset();
             app.vod().setOffline(true);
             loadLive(true);
@@ -276,7 +378,7 @@ namespace {
         void startPlaylist() {
             Session &s = app.session();
             s.profile = profile;
-            app.library().setProfile(profile.id);
+            app.library().setProfile(iptv::libraryIdOf(profile));
             app.vod().reset();
             app.vod().setOffline(false);
             setStep(0, State::Running, tr("connect.loading_saved"));
@@ -342,25 +444,29 @@ namespace {
                 buttons[i]->setVisibility(i >= firstButton() ? Visibility::Visible : Visibility::Hidden);
                 buttons[i]->setFocused(i == focus);
             }
-            hints->setHints({{A::Confirm, tr("common.select")}, {A::Back, tr("connect.profiles")}});
+            hints->setHints({{A::Confirm, tr("common.select")},
+                             {A::Back, previousId.empty() ? tr("connect.profiles") : backText}});
         }
 
         static constexpr int STEPS = 2;
 
         Profile profile;
+        std::string previousId;
+        std::string backText;   // "Back to <previous source>"
         Step steps[STEPS];
         ui::Label *message;
         ui::Button *buttons[BUTTONS];
         ui::HintBar *hints;
         CancelToken token;
         bool failed = false;
+        std::string syncNote;
         bool offline = false;
         int focus = 0;
     };
 }
 
 namespace screens {
-    Screen *makeConnect(App &app, const Profile &profile) {
-        return new ConnectScreen(app, profile);
+    Screen *makeConnect(App &app, const Profile &profile, const std::string &previousId) {
+        return new ConnectScreen(app, profile, previousId);
     }
 }

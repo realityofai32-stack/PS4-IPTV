@@ -4,14 +4,19 @@
 // Everything comes from the download manifest, so the screen works offline and for downloads of profiles that
 // were deleted. Rows are refreshed at most 4 times a second (the manager smooths speed and ETA).
 //
-// DS4: X plays a downloaded item / opens the actions of a transfer; Square pauses or resumes; Triangle /
-// OPTIONS open the actions menu; Circle goes back; holding Up / Down scrolls (InputManager repeat).
+// DS4: X plays a downloaded item / opens the actions of a transfer; Square pauses or resumes; OPTIONS opens the
+// actions menu; Circle goes back; holding Up / Down scrolls (InputManager repeat).
+//
+// Several at once (Downloading tab, Triangle): a check box per row, X selects, Square selects all / none, OPTIONS
+// opens what can be done with the selection (pause, resume or retry, cancel), Circle or Triangle ends it. Cancelling
+// asks first, names the number, and never touches a finished download (downloads/selection.h, cancelAll()).
 
 #include <algorithm>
 #include <cmath>
 
 #include "common.h"
 #include "../app/offline.h"
+#include "../downloads/selection.h"
 #include "../core/format.h"
 #include "../platform/clock.h"
 #include "../platform/fs.h"
@@ -30,6 +35,8 @@ namespace {
     const float ROW_H = 132;
     const float POSTER_W = 76;
     const float POSTER_H = 114;
+    const float CHECK_W = 34;
+    const float CHECK_SHIFT = 62;    // the row's content moves right to make room for the check box
     const double REFRESH_EVERY = 0.25;
 
     const char *stateLabelKey(dl::State s) {
@@ -82,6 +89,10 @@ namespace {
                 return tr("download.problem.profile_missing");
             case dl::Problem::FileMissing:
                 return tr("download.problem.file_missing");
+            case dl::Problem::NoPeers:
+                return tr("download.problem.no_peers");
+            case dl::Problem::TorrentInvalid:
+                return tr("download.problem.torrent_invalid");
             default:
                 return "";
         }
@@ -103,7 +114,7 @@ namespace {
     public:
         explicit DownloadsScreen(App &a) : Screen(a) {
             ui::background(this);
-            ui::Label *title = screens::header(this, tr("downloads.title"));
+            ui::Label *title = screens::header(this, tr("downloads.title"), "", screens::Section::Downloads);
             storage = new screens::HeaderContext(this, title);   // "0 B downloaded · 347 GB free" on the title line
             for (int i = 0; i < 2; i++) {
                 tabs[i] = new ui::Chip("", theme::SAFE_X, L::TABS_Y, 0, L::TAB_H);
@@ -156,6 +167,10 @@ namespace {
             Row r;
             r.bg = new ui::RowFrame(w, h, 0);
             r.poster = new ui::PosterView(FloatRect(18, (h - POSTER_H) / 2, POSTER_W, POSTER_H), theme::CAPTION);
+            r.check = ui::box(r.bg, FloatRect(22, (h - CHECK_W) / 2, CHECK_W, CHECK_W), theme::none(), theme::RADIUS_SMALL);
+            r.mark = ui::label(r.check, "\xE2\x9C\x93", theme::LABEL, 0, ui::Label::centerOffset(theme::LABEL, CHECK_W),
+                               ui::Weight::SemiBold, theme::onAccent());
+            r.mark->setAlign(ui::Align::Center, CHECK_W);
             r.poster->setCornersRadius(theme::RADIUS_SMALL);
             r.bg->add(r.poster);
             const float tx = 18 + POSTER_W + 28;
@@ -184,7 +199,20 @@ namespace {
                 if (r.bg != obj) {
                     continue;
                 }
-                r.bg->setState(focused);
+                const bool checked = selection.has(d.key);
+                r.bg->setState(focused, checked);
+                const float shift = selection.active() ? CHECK_SHIFT : 0;
+                r.check->setVisibility(selection.active() ? Visibility::Visible : Visibility::Hidden);
+                r.check->setFillColor(checked ? theme::accent() : theme::none());
+                r.check->setOutlineColor(checked ? theme::accent() : focused ? theme::textStrong() : theme::textMuted());
+                r.check->setOutlineThickness(2);
+                r.mark->setVisibility(checked ? Visibility::Visible : Visibility::Hidden);
+                r.poster->setPosition(18 + shift, r.poster->getPosition().y);
+                const float tx = 18 + POSTER_W + 28 + shift;
+                for (ui::Label *l: {r.title, r.sub, r.extra}) {
+                    l->setPosition(tx, l->getPosition().y);
+                    l->setMaxWidth(r.bg->getSize().x - tx - 620 - 24);
+                }
                 std::shared_ptr<ImageSet> img = app.images().get(ImageKind::Poster, d.poster);
                 r.poster->set(titleOf(d), img ? img->at(0).texture : nullptr, img ? img->at(0).size : Vector2i());
                 r.title->setText(titleOf(d));
@@ -196,6 +224,9 @@ namespace {
 
         // ------------------------------------------------------------------ input
         void handleInput(const InputEvent &e) override {
+            if (selection.active() && selectionInput(e)) {
+                return;
+            }
             switch (e.button) {
                 case PadButton::Up:
                     list->moveSelection(-1);
@@ -235,6 +266,12 @@ namespace {
                     }
                     return;
                 case PadButton::Triangle:
+                    if (!e.repeat && selected() && tab == 0) {
+                        selection.begin(selected()->key);
+                        reload(false);
+                        redraw();
+                    }
+                    return;
                 case PadButton::Options:
                     if (!e.repeat && selected()) {
                         openActions(*selected());
@@ -256,6 +293,8 @@ namespace {
         struct Row {
             ui::RowFrame *bg;
             ui::PosterView *poster;
+            RectangleShape *check;   // the multi-selection's check box
+            ui::Label *mark;
             ui::Label *title;
             ui::Label *sub;
             ui::Label *extra;
@@ -265,6 +304,98 @@ namespace {
             ui::Label *detail;
         };
 
+        // while selecting: true when the button was used (Up / Down and paging go on as usual)
+        bool selectionInput(const InputEvent &e) {
+            switch (e.button) {
+                case PadButton::Up:
+                case PadButton::Down:
+                case PadButton::L2:
+                case PadButton::R2:
+                    return false;
+                case PadButton::Cross:
+                    if (!e.repeat && selected()) {
+                        selection.toggle(selected()->key);
+                    }
+                    break;
+                case PadButton::Square:
+                    if (!e.repeat) {
+                        selection.toggleAll(shown);
+                    }
+                    break;
+                case PadButton::Options:
+                    if (!e.repeat) {
+                        selectionActions();
+                    }
+                    return true;
+                case PadButton::Triangle:
+                case PadButton::Circle:
+                    if (!e.repeat) {
+                        selection.end();
+                    }
+                    break;
+                default:
+                    return true;   // the tabs wait until the selection ends
+            }
+            reload(false);
+            redraw();
+            return true;
+        }
+
+        void selectionActions() {
+            if (selection.count() == 0) {
+                app.toast(tr("downloads.select_none"));
+                return;
+            }
+            const dl::Selection::Actions can = selection.actions(shown);
+            std::vector<std::string> names;
+            std::vector<std::function<void()>> actions;
+            if (can.pausable > 0) {
+                names.push_back(i18n::count("downloads.batch_pause", can.pausable));
+                actions.push_back([this] { finishBatch(app.downloads().pauseAll(selection.inOrder(shown)), "downloads.batch_paused"); });
+            }
+            if (can.resumable > 0) {
+                names.push_back(i18n::count("downloads.batch_resume", can.resumable));
+                actions.push_back([this] { finishBatch(app.downloads().resumeAll(selection.inOrder(shown)), "downloads.batch_resumed"); });
+            }
+            names.push_back(i18n::count("downloads.batch_cancel", selection.count()));
+            actions.push_back([this] {
+                // exactly what the question names; what finishes while it is open is kept
+                std::vector<std::string> keys = selection.inOrder(shown);
+                if (keys.empty()) {
+                    return;
+                }
+                app.push(screens::makeDialog(app, i18n::count("downloads.batch_cancel_title", (long long) keys.size()),
+                                             tr("downloads.batch_cancel_text"),
+                                             {tr("common.back"), tr("downloads.batch_cancel_confirm")},
+                                             guardedChoice([this, keys](int c) {
+                                                 if (c == 1) {
+                                                     finishBatch(app.downloads().cancelAll(keys), "downloads.batch_cancelled");
+                                                 }
+                                             }), true));
+            });
+            std::weak_ptr<bool> w = token;
+            app.push(screens::makeMenu(app, i18n::count("downloads.selected", selection.count()), names, -1,
+                                       [w, actions](int i) {
+                if (w.lock() && i >= 0 && i < (int) actions.size()) {
+                    actions[(size_t) i]();
+                }
+            }));
+        }
+
+        void finishBatch(const dl::DownloadManager::Batch &b, const char *key) {
+            std::string text = i18n::count(key, b.changed);
+            if (b.completed > 0) {
+                text += "  \xC2\xB7  " + i18n::count("downloads.batch_kept", b.completed);
+            }
+            if (b.restartNeeded > 0) {
+                text += "  \xC2\xB7  " + i18n::count("downloads.batch_restart", b.restartNeeded);
+            }
+            app.toast(text, b.changed > 0 ? ToastKind::Success : ToastKind::Info);
+            selection.end();
+            reload(false);
+            redraw();
+        }
+
         const dl::Item *selected() const {
             int i = list->selected();
             return i >= 0 && i < (int) shown.size() ? &shown[(size_t) i] : nullptr;
@@ -272,7 +403,7 @@ namespace {
 
         // the downloads of other (or deleted) profiles say whose they are
         std::string profileNote(const dl::Item &d) const {
-            if (d.profileId == app.session().profile.id || !multipleProfiles) {
+            if (d.profileId == iptv::libraryIdOf(app.session().profile) || !multipleProfiles) {
                 return "";
             }
             return tr("downloads.profile", {d.profileName.empty() ? d.profileId : d.profileName});
@@ -357,7 +488,7 @@ namespace {
                 if (firstProfile.empty()) {
                     firstProfile = d.profileId;
                 }
-                multipleProfiles |= d.profileId != firstProfile || d.profileId != app.session().profile.id;
+                multipleProfiles |= d.profileId != firstProfile || d.profileId != iptv::libraryIdOf(app.session().profile);
                 (d.state == dl::State::Completed ? done : active).push_back(d);
             }
             std::sort(active.begin(), active.end(), [](const dl::Item &a, const dl::Item &b) { return a.order < b.order; });
@@ -369,6 +500,7 @@ namespace {
             }
             std::string keep = selected() ? selected()->key : "";
             shown = tab == 0 ? active : done;
+            selection.refresh(shown);   // before the rows are bound: what finished meanwhile is no longer selected
             int sel = 0;
             for (size_t i = 0; i < shown.size(); i++) {
                 if (shown[i].key == keep) {
@@ -385,10 +517,10 @@ namespace {
             if (suspended) {
                 line += "   \xC2\xB7   " + tr("downloads.paused_for_playback");
             }
-            storage->set("", line);
+            storage->set(selection.active() ? i18n::count("downloads.selected", selection.count()) : "", line);
             int counts[2] = {(int) active.size(), (int) done.size()};
             const char *names[2] = {"downloads.tab_downloading", "downloads.tab_downloaded"};
-            float x = theme::SAFE_X;
+            float x = theme::SAFE_X - ui::Chip::PAD;   // the first tab's text starts at the margin
             for (int i = 0; i < 2; i++) {
                 tabs[i]->setText(tr(names[i], {std::to_string(counts[i])}));
                 tabs[i]->setState(i == tab, false);
@@ -408,6 +540,13 @@ namespace {
         void refreshHints() {
             const dl::Item *d = selected();
             screens::Hints h;
+            if (selection.active()) {
+                hints->setHints({{A::Confirm, tr("downloads.select_toggle")},
+                                 {A::PauseResume, tr(selection.allSelected(shown) ? "downloads.select_clear"
+                                                                                  : "downloads.select_all")},
+                                 {A::Options, tr("downloads.actions")}, {A::Back, tr("downloads.select_done")}});
+                return;
+            }
             if (d && tab == 1) {
                 h.push_back({A::Confirm, tr("common.play")});
             } else if (d) {
@@ -416,8 +555,10 @@ namespace {
                                || d->state == dl::State::WaitingForNetwork;
                 h.push_back({A::PauseResume, tr(running ? "download.pause" : "download.resume")});
             }
-            if (d) {
-                h.push_back({A::MoreOptions, tr("downloads.options")});
+            if (d && tab == 0) {
+                h.push_back({A::MoreOptions, tr("downloads.select")});
+            } else if (d) {
+                h.push_back({A::Options, tr("downloads.options")});
             }
             h.push_back({A::Tabs, tr("downloads.switch_tab")});
             h.push_back({A::Back, tr("common.back")});
@@ -567,6 +708,7 @@ namespace {
         ui::HintBar *hints;
         std::vector<Row> rows;
         std::vector<dl::Item> shown;
+        dl::Selection selection;
         dl::LiveProgress liveProgress;
         std::shared_ptr<bool> token = std::make_shared<bool>(true);
         bool suspended = false;

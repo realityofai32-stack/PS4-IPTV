@@ -1,0 +1,26 @@
+# add-on movies: the first one (even id) has an expiring link with a required header, the second an HLS decoy
+wait 7
+press up 1
+press right 2
+press x 1
+wait 4
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 24
+shot expired
+press o 1
+wait 2
+press o 1
+wait 1
+press right 1
+wait 0.5
+press x 1
+wait 3
+press x 1
+wait 7
+shot hls
+wait 22
+quit

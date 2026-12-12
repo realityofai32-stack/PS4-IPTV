@@ -1,0 +1,26 @@
+V7 Player Premium @VERSION@ for jailbroken PS4
+
+Thank you for supporting V7 Player.
+
+Install
+1. Copy V7-Player-Premium-@VERSION@.pkg to a USB drive (exFAT or FAT32).
+2. Install it with your homebrew package installer (for example GoldHEN's Package Installer).
+3. Start "V7 Player Premium". It is a separate application (title ID IPTV00003) and installs beside V7 Player Lite.
+   Both use the same data folder (/data/PS4IPTV/), so your sources, settings, favorites and history are already
+   there. You can keep or delete Lite.
+
+Update
+Install the new package over the old one. Your sources and settings are kept.
+
+Check the download (optional)
+   sha256sum -c SHA256SUMS     (or compare the package's SHA-256 with the line in SHA256SUMS)
+
+Premium adds Motion Smoothing (50 / 60 FPS), Picture Restoration, Dialogue Enhancement and Night Mode.
+
+Licence
+V7 Player Premium is free software under the GNU GPL version 3 (LICENSE.txt, NOTICE.txt). There is no licence key,
+account or activation. The complete corresponding source code is published with each release:
+https://github.com/realityofai32-stack/PS4-IPTV/releases (V7-Player-@VERSION@-source.tar.xz).
+
+Help: https://github.com/realityofai32-stack/PS4-IPTV/issues (choose "Bug report", edition: Premium).
+PlayStation and PS4 are trademarks of Sony Interactive Entertainment Inc. V7 Player is not affiliated with Sony.

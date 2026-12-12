@@ -18,6 +18,7 @@ namespace tracks {
 
     struct Track {
         int id = 0;                 // mpv track id (per type, from 1)
+        int srcId = 0;              // NG25: mpv's src-id, the track's number in the file (Matroska TrackNumber); 0 = none
         Kind kind = Kind::Audio;
         std::string lang;           // as in the file: "tur", "en", "ger", "" ...
         std::string title;          // track name, often a language name in some language ("İngilizce")
@@ -36,6 +37,10 @@ namespace tracks {
     // "Türkçe", "English", "Deutsch" ...; unknown codes uppercased ("XYZ"); "" for "".
     std::string languageName(const std::string &code);
 
+    // a language code or name this table knows ("tr", "tur", "turkish", "Türkçe", "pt-BR"); false for "", "und" and
+    // anything else (an external subtitle's file name tag "tr" is a language, "1080p" is not)
+    bool isKnownLanguage(const std::string &code);
+
     // languages offered in Settings (canonical codes), in display order
     const std::vector<std::string> &commonLanguages();
 
@@ -45,6 +50,10 @@ namespace tracks {
 
     bool isCommentary(const Track &t);
 
+    // NG21: an audio description track (narration for blind and partially sighted viewers): its title says so
+    // ("Audio Description", "Sesli Betimleme", "English AD") or its language is "qad". Never chosen automatically.
+    bool isDescription(const Track &t);
+
     // menu label: language name (or the track title, or "Track N"), with "Commentary" / "Forced" notes
     std::string label(const Track &t, int ordinal);
 
@@ -53,10 +62,25 @@ namespace tracks {
 
     std::string codecName(const std::string &codec);
 
+    // NG19: a subtitle codec the console's FFmpeg 5.0 can decode. False for DVB teletext (libzvbi), ARIB captions,
+    // Blu-ray text subtitles and TTML, which have no decoder there: such tracks are never chosen automatically and
+    // their menu line says "not supported". Unknown names count as showable (mpv says so when it cannot).
+    bool canShowSubtitle(const std::string &codec);
+
     std::string channelsName(int channels);
 
-    // Audio policy: 1. preferred language (not commentary; the file's default first)  2. the track marked
-    // default  3. the first track. preferredLang "" = Auto (the file's default). Returns a track id,
+    // NG22: a subtitle codec mpv draws from text through libass (SubRip, ASS, WebVTT, mov_text ...), not pictures
+    bool isTextSubtitle(const std::string &codec);
+
+    // NG22: the Windows code page a text subtitle that is not UTF-8 was most likely written in, from the track's
+    // language (Turkish 1254, Cyrillic 1251, Central European 1250, Greek 1253, other 1252); a track without a known
+    // language takes the UI language's (Turkish 1254, English 1252). mpv's sd_ass.c reads such a line in it
+    // (scripts/mpv-ps4/sd_ass-v7.patch); lines in UTF-8 are never changed.
+    int subtitleCodepage(const std::string &trackLang, bool turkishUi);
+
+    // Audio policy: 1. preferred language (not commentary or audio description; the file's default first)  2. the track marked
+    // default  3. the first track. Between equally good tracks the one mpv selected (Track::selected) wins: in HLS it
+    // belongs to the variant that plays. preferredLang "" = Auto (the file's default). Returns a track id,
     // -1 when there is no audio track.
     int chooseAudio(const std::vector<Track> &tracks, const std::string &preferredLang);
 
@@ -66,16 +90,15 @@ namespace tracks {
         Always     // "On when available": your language, else default, else the first track
     };
 
-    // Returns a subtitle track id, or 0 for none. subtitleLang "" = no language preference.
+    // Returns a subtitle track id, or 0 for none. subtitleLang "" = no language preference. Tracks that cannot be
+    // shown (canShowSubtitle) are never chosen.
     int chooseSubtitle(const std::vector<Track> &tracks, SubtitleMode mode, const std::string &subtitleLang,
                        const std::string &audioLang);
 
     // the selected track of a kind (nullptr when none)
     const Track *selected(const std::vector<Track> &tracks, Kind kind);
 
-    // subtitle appearance -> mpv options (sub-scale, sub-pos, sub-shadow-offset, sub-shadow-color).
-    // size 0 small / 1 medium / 2 large, position 0 bottom / 1 raised. Text subtitles only (libass).
-    std::vector<std::pair<std::string, std::string>> appearanceOptions(int size, int position, bool shadow);
+    // the subtitle appearance: player/subtitle_style.h (NG16-FIX1)
 }
 
 #endif // PS4IPTV_PLAYER_TRACKS_H

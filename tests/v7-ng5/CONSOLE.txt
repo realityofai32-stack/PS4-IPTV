@@ -1,0 +1,27 @@
+V7 Player NG5 console validation
+
+Install the Player 00.55 and verify the NG5 ID in Settings.
+The validation-media-ng4 USB folder is the same as NG4. Keep it at the root
+of the USB drive. Check its files with sha256sum -c SHA256SUMS.txt inside it.
+
+First try the provider episode that crashed in NG4. Use the same saved
+position, enhancement settings and decoder if available. If playback starts,
+let it run for at least two minutes and seek once. Then export the log from
+Settings > Diagnostics > Copy log to USB. If it crashes, relaunch and export
+immediately to preserve the previous session.
+
+In Settings > Advanced > Console test, use Options for the playback focus
+set. It covers both 1080p50 hardware failures, the software and auto
+controls, film cadence, five-reference-frame cadence, live, HLS, GPU
+upscaling and PCM. Cross runs all pending stages. Triangle requeues
+exceptions while retaining passes. Circle stops and preserves progress.
+
+For real live validation, play a 1080p sports channel with Sports and live
+smoothing. Switch channels and return. Compare a static scoreboard and
+small fast objects with smoothing on and off, and record any playback delay
+or A/V drift. Export logs again after the test.
+
+GPU LAB 01.04 is a separately packaged diagnostic. The GPU LAB 01.03
+physical results already cover the same compute workload. Install 01.04
+only if retesting the isolated lab, including its separately requested
+audio trial. The normal player still uses the stereo SDL output.

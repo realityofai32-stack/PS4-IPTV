@@ -30,7 +30,7 @@ namespace {
     public:
         explicit LocalMediaScreen(App &a) : Screen(a), formats(localmedia::ffmpegFormats()) {
             ui::background(this);
-            ui::Label *title = screens::header(this, tr("localmedia.title"));
+            ui::Label *title = screens::header(this, tr("localmedia.title"), "", screens::Section::Local);
             context = new screens::HeaderContext(this, title);
             list = new ui::ListView(FloatRect(theme::SAFE_X, L::LIST_Y, theme::CONTENT_W, L::LIST_H), ROW_H, 4, this);
             add(list);
@@ -50,6 +50,7 @@ namespace {
             r.bg = new ui::RowFrame(w, h, 0);
             r.kind = ui::label(r.bg, "", theme::LABEL, 28, ui::Label::centerOffset(theme::LABEL, h), ui::Weight::SemiBold,
                                theme::accentText());
+            r.kind->setMaxWidth(104);
             r.name = ui::label(r.bg, "", theme::BODY, 150, ui::Label::centerOffset(theme::BODY, h));
             r.name->setMaxWidth(w - 150 - 320);
             r.meta = ui::label(r.bg, "", theme::LABEL, 0, ui::Label::centerOffset(theme::LABEL, h), ui::Weight::Regular,
@@ -92,6 +93,11 @@ namespace {
                 case PadButton::Cross:
                     if (!e.repeat && !rows.empty()) {
                         openRow(list->selected());
+                    }
+                    return;
+                case PadButton::Options:
+                    if (!e.repeat) {
+                        askAddress();
                     }
                     return;
                 case PadButton::Triangle:
@@ -152,7 +158,6 @@ namespace {
                 it.kind = roots[i].usb ? "USB" : roots[i].disc ? tr("localmedia.kind_disc")   // i18n-exempt: USB is a proper name
                                                                : tr("localmedia.kind_storage");
                 it.name = rootName(roots[i]);
-                it.meta = roots[i].path;
                 it.path = roots[i].path;
                 it.directory = true;
                 it.root = (int) i;
@@ -206,6 +211,10 @@ namespace {
                         }
                         it.kind = ext;
                         it.meta = e.size >= 0 ? dl::formatBytes(e.size) : "";
+                        if (localmedia::isStreamLink(e.name)) {
+                            it.kind = tr("localmedia.kind_link");   // a stream address, not a file to measure
+                            it.meta.clear();
+                        }
                     }
                     rows.push_back(it);
                 }
@@ -292,6 +301,32 @@ namespace {
             showFolder(parent, select);
         }
 
+        // Open a stream address: typed with the V7 keyboard (or a USB keyboard), played in the movie player like a file
+        // here (no history); the last one is offered again while this screen is open, never saved
+        void askAddress() {
+            // the keyboard is modal over this screen (it stays below it), like every other text field
+            app.push(screens::makeKeyboard(app, tr("localmedia.open_address"), lastAddress, false,
+                                           [this](const std::string &text) { playAddress(text); }));
+        }
+
+        void playAddress(const std::string &text) {
+            std::string url, error;
+            if (!localmedia::parseStreamLink(text, url, error)) {
+                LOG_W("localmedia", "typed stream address not played: %s", error.c_str());
+                app.toast(tr("localmedia.address_invalid"), ToastKind::Error);
+                return;
+            }
+            lastAddress = url;
+            screens::VodItem v;
+            v.type = iptv::ContentType::Movie;
+            v.id = "local:address";   // i18n-exempt: technical value (a local id: never logged)
+            v.localMedia = true;
+            v.streamUrl = url;
+            v.title = screens::hostOf(url);
+            LOG_I("localmedia", "playing a typed stream address");
+            app.push(screens::makeVodPlayer(app, {v}, 0, false));
+        }
+
         void play(const Item &it) {
             screens::VodItem v;
             v.type = iptv::ContentType::Movie;
@@ -299,18 +334,32 @@ namespace {
             v.localPath = it.path;
             v.localMedia = true;
             v.extension = localmedia::extensionOf(it.name);
+            if (localmedia::isStreamLink(it.name)) {
+                // a .strm file: the address it holds plays (read here: a few bytes from the drive)
+                std::string error;
+                if (!localmedia::readStreamLink(it.path, v.streamUrl, error)) {
+                    LOG_W("localmedia", "a .strm file was not played: %s", error.c_str());
+                    app.toast(tr("localmedia.strm_invalid"), ToastKind::Error);
+                    return;
+                }
+                v.extension.clear();   // the stream's container is not known yet
+            }
             size_t dot = it.name.rfind('.');
             v.title = dot != std::string::npos && dot > 0 ? it.name.substr(0, dot) : it.name;
-            LOG_I("localmedia", "playing a local %s file", v.extension.c_str());
+            if (v.streamUrl.empty()) {
+                LOG_I("localmedia", "playing a local %s file", v.extension.c_str());
+            } else {
+                LOG_I("localmedia", "playing the address of a .strm file");
+            }
             app.push(screens::makeVodPlayer(app, {v}, 0, false));
         }
 
         void setHints() {
             if (root == nullptr) {
-                hints->setHints({{A::Confirm, tr("common.open")}, {A::Refresh, tr("localmedia.rescan")},
+                hints->setHints({{A::Confirm, tr("common.open")}, {A::Options, tr("localmedia.open_address")}, {A::Refresh, tr("localmedia.rescan")},
                                  {A::Back, tr("common.back")}});
             } else {
-                hints->setHints({{A::Confirm, tr("localmedia.open_play")},
+                hints->setHints({{A::Confirm, tr("localmedia.open_play")}, {A::Options, tr("localmedia.open_address")},
                                  {A::Refresh, tr("localmedia.refresh")},
                                  {A::Back, tr("localmedia.up")}});
             }
@@ -329,6 +378,7 @@ namespace {
         }
 
         bool noStorage = false;
+        std::string lastAddress;   // the last address typed (this screen only)
         localmedia::Formats formats;
         std::vector<localmedia::Root> roots;
         const localmedia::Root *root = nullptr;
@@ -349,3 +399,31 @@ namespace screens {
         return new LocalMediaScreen(app);
     }
 }
+
+#ifdef PS4IPTV_HWDEC_VALIDATED
+// Settings > Advanced: the clips bundled with a hardware decoding checkpoint. They play in the normal player.
+void screens::showTestClips(App &app) {
+    App *a = &app;
+    const std::vector<std::string> names = {"1080p24", "1080p30", "1080p50", "1080p60",
+                                            tr("diagnostics.test_clips.software"), tr("common.cancel")};
+    app.push(screens::makeDialog(app, tr("diagnostics.test_clips"), tr("diagnostics.test_clips.desc"), names,
+                                 [a, names](int choice) {
+        // i18n-exempt-begin: the package's file names, never shown
+        static const char *files[] = {"01 Movie 1080p24 AAC.mp4", "02 High bitrate 1080p30 AAC.mp4",
+                                      "03 Sports stress 1080p50 AAC.mp4", "04 Sports stress 1080p60 AAC.mp4",
+                                      "05 Software fallback refs8.mp4"};
+        // i18n-exempt-end
+        if (choice < 0 || choice >= 5) {
+            return;
+        }
+        screens::VodItem v;
+        v.type = iptv::ContentType::Movie;
+        v.localPath = std::string("/app0/assets/hw-validation/")+files[choice];   // i18n-exempt: immutable package path
+        v.id = "local:" + v.localPath;   // i18n-exempt: technical value
+        v.localMedia = true;
+        v.extension = "mp4";   // i18n-exempt: technical value
+        v.title = names[(size_t) choice];
+        a->push(screens::makeVodPlayer(*a, {v}, 0, false));
+    }));
+}
+#endif

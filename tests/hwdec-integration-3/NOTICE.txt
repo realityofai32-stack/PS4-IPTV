@@ -1,0 +1,15 @@
+Combined diagnostic GPL-3.0-only; original candidate files also permit later GPL versions. Native sequence and structs follow CORE/XCloud4,
+GPL3; original shadPS4 AVC picture layout is GPL2-or-later, combined underGPL3.
+Session/actor candidate code is separate from the unchanged historical broker.
+FFmpeg5 h264_ps4 wrapper is the existing V7 GPL3 wrapper, with no modification.
+mpv0.34.1 and pPlay Piglet precompiled shaders retain their upstream GPL notices.
+SDL2 is zlib-licensed. SHA256 uses mbedTLS Apache2.0; APACHE-2.0.txt included.
+Font DejaVu Sans: assets/FONT-LICENSE.txt.
+Sintel / Durian Open Movie, copyright Blender Foundation, CC BY3.0:
+https://durian.blender.org/sharing/
+Original source https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4
+Video is remuxed unchanged from CORE. Audio tone and captions are procedural
+fixtures. Sports is the existing FFmpeg testsrc2 synthetic stress, not a real
+sports broadcast. Manifest records source/derived file SHA256.
+The GPU diagnostic's OpenGNM/Moonlight source is only compared, not linked here.
+No firmware patches, shader compiler patches or privilege changes are applied.

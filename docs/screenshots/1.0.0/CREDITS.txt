@@ -1,0 +1,32 @@
+V7 Player 1.0.0 screenshots and launch graphics
+
+The screenshots were taken on the developer's PS4 (base console, system software 13.02) with the PS4's own
+screenshot function, in V7 Player Premium 1.0.0. They were re-encoded from their pixels only, without the capture's
+metadata (scripts/marketing/import_console_screenshots.py).
+
+What was changed, and only this (scripts/marketing/redact_console_screenshots.py):
+- Posters belong to their owners, not to V7 Player. They are blurred until nothing of them can be recognised.
+  V7 Player's own interface, texts and layout are as captured.
+- source_types.jpg is a band of the Add Source screen, cropped by the developer.
+Titles of films and series are shown as the public catalogue (Cinemeta) gives them; they identify works and imply no
+affiliation with or endorsement by their owners.
+
+Not used: captures that show what the developer watched (Continue Watching, resume points, a paused film), captures
+of Live TV (commercial channels and a broadcast), a download of a commercial film, and pictures whose content could not
+be cleaned this way. No server address, account, password, viewing history or other private detail appears in the
+published pictures.
+
+banner.png, lite-vs-premium.png and premium-*.png come from scripts/marketing/make_premium_graphics.py: the V7 icons
+of this repository, Inter 4.1 (SIL Open Font License, scripts/marketing/fonts/) and stills from two open films:
+- Sintel (2010), (c) Blender Foundation | durian.blender.org, Creative Commons Attribution 3.0
+- Tears of Steel (2012), (c) Blender Foundation | mango.blender.org, Creative Commons Attribution 3.0 (pictures only)
+V7 Player is not affiliated with or endorsed by the Blender Foundation.
+
+The Premium pictures show real results of V7 Player 1.0.0's own code, run on a PC
+(scripts/marketing/motion-demo/README.md); none of them is a PS4 capture.
+- premium-motion-smoothing.png: five consecutive 60 Hz refreshes of Tears of Steel, with Motion Smoothing off (the film
+  frame the screen shows) and on (the frames V7 Player makes). The PS4 draws the same frames on its graphics processor.
+- premium-picture-restoration.png: Sintel encoded like a crowded IPTV channel (H.264, 2.5 Mbit/s), shown at 3x
+  zoom before and after Picture Restoration. The numbers are V7 Player's own picture measurement over 120 frames.
+- premium-dialogue-enhancement.png and premium-night-mode.png: Sintel's 5.1 soundtrack through V7 Player's audio
+  chain, run with FFmpeg, measured with EBU R128 loudness.

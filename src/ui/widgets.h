@@ -12,6 +12,7 @@
 #include "cross2d/c2d.h"
 #include "scroll_math.h"
 #include "../platform/input_actions.h"
+#include "pictogram.h"
 #include "text.h"
 #include "theme.h"
 
@@ -32,7 +33,7 @@ namespace ui {
     Label *label(c2d::C2DObject *parent, const std::string &text, unsigned size, float x, float y,
                  Weight weight = Weight::Regular, c2d::Color color = theme::textPrimary());
 
-    // full-screen vertical gradient background
+    // the full-screen page background
     c2d::C2DObject *background(c2d::C2DObject *parent);
 
     enum class Glyph {
@@ -47,7 +48,8 @@ namespace ui {
         Options,
         DPad,
         DPadLeft,     // one direction of the d-pad: a round cap with an arrow head
-        DPadRight
+        DPadRight,
+        R3
     };
 
     // a DualShock button symbol (vector shapes; the UI font has no PlayStation glyphs)
@@ -104,6 +106,8 @@ namespace ui {
         // the active device changed: every bar is drawn again
         static void refreshAll();
 
+        static constexpr float GLYPH = 28;   // the controller symbols (V7 design)
+
     private:
         void rebuild();
 
@@ -114,9 +118,8 @@ namespace ui {
         float width = 0;
     };
 
-    // Pill button. Primary (the main action of a screen: Play, Resume, Save...) is accent-filled; secondary is a
-    // quiet elevated pill. Focus = an accent ring drawn a few pixels outside the button (visible on any fill and
-    // with every accent) plus, for secondary buttons, a lighter fill.
+    // A button. Primary (the screen's main action) is the light button, others a quiet boxed surface. The focused one
+    // gets the accent ring (destructive: solid red). An optional line icon before the caption. See ui/focus_style.h.
     class Button : public c2d::RectangleShape {
     public:
         Button(const std::string &text, const c2d::FloatRect &rect, bool primary = false);
@@ -134,20 +137,40 @@ namespace ui {
         // a destructive action (Delete, Cancel download): a dark red pill, never the accent
         void setDanger(bool danger);
 
+        // a line icon before the caption (Pict::None removes it)
+        void setIcon(Pict kind);
+
         // a new width (the height stays); the caption is fitted again
         void setWidth(float width);
+
+        static constexpr float PADDING = 32;   // beside the caption (and its icon)
+        static constexpr float ICON_GAP = 12;  // icon -> caption
+
+        // as wide as its caption needs, within the limits; returns the new width
+        float fitWidth(float minWidth, float maxWidth);
+
+        // NG22: Home's hero buttons as V7 Player v0.5.0 drew them (focus::Role::HeroPrimary / HeroSecondary): a pill
+        // with its focus ring outside, a dark gap between (it reads on the accent fill too)
+        void setHero(bool hero);
+
+        static constexpr float HERO_RING_GAP = 6;
 
     private:
         void refresh();
 
         void fit();
 
+        float iconSize() const;
+
         Label *caption;
-        c2d::RectangleShape *ring;
+        Pictogram *icon = nullptr;
         bool focused = false;
         bool enabled = true;
         bool primary;
         bool danger = false;
+        bool hero = false;
+        c2d::RectangleShape *ring = nullptr;   // the hero's outer focus ring
+        void shape();                          // corners and the ring for the size
     };
 
     // initials tile used where a logo/poster is missing or still loading
@@ -221,6 +244,14 @@ namespace ui {
     private:
         c2d::CircleShape *dots[3];
         int phase = -1;
+    };
+
+    // Reuses the list/grid scissor stack for a recycled horizontal poster rail.
+    class ClipPanel : public c2d::RectangleShape {
+    public:
+        explicit ClipPanel(const c2d::FloatRect &r) : c2d::RectangleShape(r) { setFillColor(theme::none()); }
+    protected:
+        void onDraw(c2d::Transform&,bool) override;
     };
 
     // Movie poster / series cover in a rounded tile. Images close to the tile's aspect ratio fill it

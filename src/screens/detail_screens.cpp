@@ -1,4 +1,4 @@
-// Movie and Series detail screens: the clean dark page, the sharp framed poster on the left (no halo, no backdrop
+// Movie and Series detail screens: the plain page, the text on the left, the sharp framed poster at the right safe edge with a very faint light (no backdrop
 // layer: v7-ux-14 - on the TV any tint around the poster read as fog), and the text column next to it.
 // Geometry: ui/layout.h (layout::detail), docs/v7-ui-v2-layouts.md.
 //
@@ -13,6 +13,7 @@
 
 #include <cctype>
 
+#include "../downloads/season_plan.h"
 #include "common.h"
 #include "../app/offline.h"
 #include "../app/series_plan.h"
@@ -29,25 +30,85 @@ namespace {
         std::string out;
         for (const auto &p: parts) {
             if (!p.empty()) {
-                out += (out.empty() ? "" : "   \xC2\xB7   ") + p;
+                out += (out.empty() ? "" : "  \xC2\xB7  ") + p;
             }
         }
         return out;
     }
 
-    std::string mediaLine(const MediaSummary &m, const std::string &extension) {
-        std::string video = m.videoCodec == "h264" ? "H.264" : m.videoCodec == "hevc" ? "HEVC"
-                                                                                       : m.videoCodec;
-        std::string audio = m.audioCodec.empty() ? "" : tracks::codecName(m.audioCodec);
-        if (!audio.empty() && m.audioChannels > 0) {
-            audio += " " + tracks::channelsName(m.audioChannels);
-        }
-        std::string ext = extension;
-        for (auto &c: ext) {
+    // the movie page's technical columns (design-references/movie-details.webp): "H.264 · 1080p", "AC-3 · Stereo",
+    // "MKV" - only what the provider sent
+    struct MediaParts {
+        std::string video, audio, container;
+    };
+
+    MediaParts mediaParts(const MediaSummary &m, const std::string &extension) {
+        MediaParts p;
+        std::string video = m.videoCodec == "h264" ? "H.264" : m.videoCodec == "hevc" ? "HEVC" : m.videoCodec;
+        for (auto &c: video) {
             c = (char) toupper((unsigned char) c);
         }
-        return join({video, audio, ext});
+        std::string res = fmt::resolution(m.width, m.height);
+        p.video = video.empty() ? res : res.empty() ? video : video + " \xC2\xB7 " + res;
+        p.audio = m.audioCodec.empty() ? "" : tracks::codecName(m.audioCodec);
+        if (!p.audio.empty() && m.audioChannels > 0) {
+            p.audio += " \xC2\xB7 " + tracks::channelsName(m.audioChannels);
+        }
+        p.container = extension;
+        for (auto &c: p.container) {
+            c = (char) toupper((unsigned char) c);
+        }
+        return p;
     }
+
+    // a row of label / value columns under a hairline, with a short rule between them (empty values are left out)
+    class InfoColumns : public RectangleShape {
+    public:
+        InfoColumns(const FloatRect &rect, int count) : RectangleShape(rect) {
+            setFillColor(theme::none());
+            ui::box(this, FloatRect(0, 0, rect.width, 1), theme::divider(), 0);
+            for (int i = 0; i < count; i++) {
+                Column c;
+                c.rule = ui::box(this, FloatRect(0, 40, 1, 66), theme::divider(), 0);
+                c.label = ui::label(this, "", theme::CAPTION, 0, 38, ui::Weight::Regular, theme::textSecondary());
+                c.value = ui::label(this, "", theme::BODY, 0, 70, ui::Weight::SemiBold, theme::textPrimary());
+                columns.push_back(c);
+            }
+        }
+
+        void set(const std::vector<std::pair<std::string, std::string>> &items) {
+            const float w = std::floor(getSize().x / (float) columns.size());
+            int shown = 0;
+            for (size_t i = 0; i < columns.size(); i++) {
+                Column &c = columns[i];
+                bool on = i < items.size() && !items[i].second.empty();
+                c.label->setVisibility(on ? Visibility::Visible : Visibility::Hidden);
+                c.value->setVisibility(on ? Visibility::Visible : Visibility::Hidden);
+                c.rule->setVisibility(on && shown > 0 ? Visibility::Visible : Visibility::Hidden);
+                if (!on) {
+                    continue;
+                }
+                const float x = (float) shown * w;
+                const float pad = shown > 0 ? 34 : 0;
+                c.rule->setPosition(x, 40);
+                c.label->setText(items[i].first);
+                c.label->setPosition(x + pad, 38);
+                c.value->setText(items[i].second);
+                c.value->setPosition(x + pad, 70);
+                c.value->setMaxWidth(w - pad - 24);
+                shown++;
+            }
+            setVisibility(shown > 0 ? Visibility::Visible : Visibility::Hidden);
+        }
+
+    private:
+        struct Column {
+            RectangleShape *rule;
+            ui::Label *label;
+            ui::Label *value;
+        };
+        std::vector<Column> columns;
+    };
 
     // short state of a download for buttons and rows: "Download 42%", "Queued", "Paused" ...
     std::string downloadLabel(const dl::Item &d, const dl::LiveProgress &live) {
@@ -96,17 +157,16 @@ namespace {
         }
     }
 
-    // poster: the version closest to the tile's size first (the large one for the 320 x 480 movie poster, the grid
-    // one for the 180 x 270 series cover: ~1:1 texels, no blur and no shimmer), else the other, else the title
+    // the large version, the grid's one while it loads, else the title; light: the faint light behind it
     void bindPoster(App &app, ui::PosterView *view, const std::string &title, const std::string &url,
-                    bool preferLarge = true) {
-        ImageKind first = preferLarge ? ImageKind::PosterLarge : ImageKind::Poster;
-        ImageKind second = preferLarge ? ImageKind::Poster : ImageKind::PosterLarge;
-        std::shared_ptr<ImageSet> img = app.images().get(first, url);
-        if (!img) {
-            img = app.images().get(second, url);
-        }
+                    ui::AmbientLight *light = nullptr) {
+        std::shared_ptr<ImageSet> large = app.images().get(ImageKind::PosterLarge, url);   // has the mean colour
+        std::shared_ptr<ImageSet> img = large ? large : app.images().get(ImageKind::Poster, url);
         view->set(title, img ? img->at(0).texture : nullptr, img ? img->at(0).size : Vector2i());
+        if (light != nullptr && large) {
+            light->show(FloatRect(view->getPosition().x, view->getPosition().y, view->getSize().x, view->getSize().y),
+                        theme::RADIUS, large->edges);
+        }
     }
 
     // ------------------------------------------------------------------ movie
@@ -118,11 +178,11 @@ namespace {
     public:
         MovieDetailScreen(App &a, Movie m) : Screen(a), movie(std::move(m)) {
             ui::background(this);
-            // the clean dark page: no backdrop layer, no tint around the poster (v7-ux-14)
+            light = new ui::AmbientLight();   // below everything else on the page
+            add(light);
             const FloatRect posterRect(L::M_POSTER_X, L::M_POSTER_Y, L::M_POSTER_W, L::M_POSTER_H);
-            screens::breadcrumb(this, tr("home.movies"));
-            // the poster as a framed object (Home's showcase language): soft shadow, rounded, a thin frame
-            screens::posterShadow(this, posterRect);
+            screens::breadcrumb(this, screens::Section::Movies);
+            // design-references/movie-details.webp: the framed poster on the left, the text column beside it
             poster = new ui::PosterView(posterRect, theme::HEADING);
             poster->setCornersRadius(theme::RADIUS);
             add(poster);
@@ -130,10 +190,10 @@ namespace {
             const float x = L::M_TEXT_X;
             const float w = L::M_TEXT_W;
             // the title is the largest text on the page; long titles step down to the title size
-            title = ui::label(this, movie.title, theme::DISPLAY, x, L::M_POSTER_Y - 10, ui::Weight::SemiBold,
+            title = ui::label(this, movie.title, theme::DETAIL_TITLE, x, L::M_POSTER_Y - 14, ui::Weight::SemiBold,
                               theme::textStrong());
-            if (title->width() > w * 1.6f) {
-                title->setCharSize(theme::TITLE);
+            if (title->width() > w * 1.4f) {
+                title->setCharSize(theme::TITLE + 8);
             }
             title->setMaxWidth(w);
             title->setMaxLines(2);
@@ -143,24 +203,39 @@ namespace {
             genre->setMaxWidth(w);
             plot = ui::label(this, "", theme::BODY, x, 0, ui::Weight::Regular, theme::textPrimary());
             plot->setMaxWidth(L::M_PLOT_W);
-            plot->setMaxLines(4);
-            progressText = ui::label(this, "", theme::LABEL, x, 0, ui::Weight::SemiBold, theme::textSecondary());
-            bar = new ui::ProgressBar(FloatRect(x, 0, 480, theme::PROGRESS_H));
+            plot->setMaxLines(3);
+            progressText = ui::label(this, "", theme::LABEL, x, 0, ui::Weight::Regular, theme::textSecondary());
+            progressLeft = ui::label(this, "", theme::LABEL, 0, 0, ui::Weight::Regular, theme::textSecondary());
+            progressLeft->setAlign(ui::Align::Right, x + L::M_PROGRESS_W);
+            bar = new ui::ProgressBar(FloatRect(x, 0, L::M_PROGRESS_W, L::PROGRESS_H));
             add(bar);
             for (int i = 0; i < BUTTONS; i++) {
-                buttons[i] = new ui::Button("", FloatRect(x, 0, i == 0 ? 360.0f : 270.0f, theme::BUTTON_H), i == 0);
+                buttons[i] = new ui::Button("", FloatRect(x, 0, L::BUTTON_MIN_W, L::BUTTON_H), i == 0);
                 add(buttons[i]);
             }
-            // supporting detail under the actions: people, then the technical line (never competing with the title)
-            credits = ui::label(this, "", theme::LABEL, x, 0, ui::Weight::Regular, theme::textMuted());
-            credits->setMaxWidth(L::M_PLOT_W);
-            credits->setMaxLines(2);
+            // under a hairline: the technical columns, then the people (never competing with the title)
+            columns = new InfoColumns(FloatRect(theme::SAFE_X, L::M_INFO_Y, theme::CONTENT_W, 120), 3);
+            add(columns);
+            credits = ui::label(this, "", theme::CAPTION, theme::SAFE_X, L::M_INFO_Y + 128, ui::Weight::Regular,
+                                theme::textMuted());
+            credits->setMaxWidth(theme::CONTENT_W);
+            credits->setMaxLines(1);
             tech = ui::label(this, "", theme::CAPTION, x, 0, ui::Weight::Regular, theme::textMuted());
-            tech->setMaxWidth(w);
+            tech->setVisibility(Visibility::Hidden);
             screens::hintBar(this, {{A::Confirm, tr("common.select")}, {A::Favorite, tr("common.favorite")},
                                     {A::Back, tr("common.back")}});
             app.vod().requestMovieInfo(app.session().profile, movie.streamId);
+            if (app.session().profile.isAddon()) {
+                // Stremio add-ons: what every add-on offers, shown before playing (Watched-style)
+                sourcesText = ui::label(this, "", theme::LABEL, x, 0, ui::Weight::SemiBold, theme::textSecondary());
+                sourcesText->setMaxWidth(w);
+                askSources();
+            }
             refresh();
+        }
+
+        ~MovieDetailScreen() override {
+            sourcesToken.cancel();
         }
 
         const char *name() const override { return "movie-detail"; }
@@ -237,10 +312,38 @@ namespace {
             ResetProgress,
             Download,
             DownloadActions,
-            DeleteDownload
+            DeleteDownload,
+            Sources
         };
 
         static const int BUTTONS = 4;
+
+        void askSources() {
+            std::weak_ptr<bool> w = token;
+            sourcesToken = app.sources().addons().streams(app.session().profile, false, movie.streamId,
+                                                          [this, w](const StremioService::StreamsUpdate &u) {
+                if (!w.lock()) {
+                    return;
+                }
+                sources = u;
+                refresh();
+                redraw();
+            });
+        }
+
+        // a stream picked in the Sources menu ("" = Automatic) plays from the saved position, if any
+        double runtimeSeconds() const {
+            auto info = app.vod().movieInfo(movie.streamId);
+            return info ? info->durationSeconds : 0;
+        }
+
+        void playPicked(const std::string &key) {
+            VodItem it = item();
+            it.pickedStream = key;
+            const HistoryEntry *p = app.library().progressOf(ContentType::Movie, movie.streamId);
+            backFromPlayback = true;
+            app.push(screens::makeVodPlayer(app, {it}, 0, p && progress::inProgress(*p)));
+        }
 
         void requestImages() {
             if (app.settings().get().loadImages) {
@@ -261,7 +364,7 @@ namespace {
             it.year = movie.year;
             std::shared_ptr<const MovieInfo> info = app.vod().movieInfo(movie.streamId);
             it.durationHint = info ? info->durationSeconds : 0;
-            offline::preferLocal(app.downloads(), it, app.session().profile.id);   // the downloaded copy, if any
+            offline::preferLocal(app.downloads(), it, iptv::libraryIdOf(app.session().profile));   // the downloaded copy, if any
             return it;
         }
 
@@ -281,7 +384,7 @@ namespace {
 
         void downloadActions() {
             dl::Item d;
-            if (!app.downloads().find(app.session().profile.id, dl::Kind::Movie, movie.streamId, d)) {
+            if (!app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Movie, movie.streamId, d)) {
                 return;
             }
             std::vector<std::string> names;
@@ -350,6 +453,7 @@ namespace {
                     return;
                 case Action::Favorite: {
                     bool on = app.library().toggleFavorite(ContentType::Movie, movie.streamId);
+                    app.favoriteChanged(ContentType::Movie, movie.streamId, on);
                     app.saveLibrary();
                     app.toast(tr(on ? "favorites.added" : "favorites.removed"), on ? ToastKind::Success
                                                                                   : ToastKind::Info);
@@ -361,14 +465,40 @@ namespace {
                     app.toast(tr("progress.marked_unwatched"));
                     break;
                 case Action::Download:
+                    if (app.session().profile.isAddon()) {
+                        // NG27: the best torrent of the title's sources, once torrents are allowed
+                        int t = screens::bestTorrent(app, sources.options, runtimeSeconds());
+                        if (t < 0) {
+                            app.toast(tr("download.no_torrent"));
+                            break;
+                        }
+                        dl::Item d = screens::torrentDownload(app, downloadItem(), sources.options[(size_t) t]);
+                        App *a = &app;
+                        screens::withTorrentConsent(app, [a, d] { announceEnqueue(*a, a->downloads().enqueue(d)); });
+                        break;
+                    }
                     announceEnqueue(app, app.downloads().enqueue(downloadItem()));
                     break;
                 case Action::DownloadActions:
                     downloadActions();
                     return;
+                case Action::Sources: {
+                    if (sources.options.empty()) {
+                        app.toast(tr(sources.done ? "detail.sources_none_toast" : "detail.sources_searching"));
+                        return;
+                    }
+                    std::weak_ptr<bool> w = token;
+                    screens::showSourceSheet(app, movie.title, movie.streamId, sources, runtimeSeconds(),
+                                             [this, w](const std::string &key, const std::string &) {
+                        if (w.lock()) {
+                            playPicked(key);
+                        }
+                    });
+                    return;
+                }
                 case Action::DeleteDownload: {
                     dl::Item d;
-                    if (!app.downloads().find(app.session().profile.id, dl::Kind::Movie, movie.streamId, d)) {
+                    if (!app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Movie, movie.streamId, d)) {
                         return;
                     }
                     std::string key = d.key;
@@ -394,7 +524,7 @@ namespace {
             vodGen = app.vod().generation();
             imageGen = app.images().generation();
             libraryGen = app.library().generation();
-            bindPoster(app, poster, movie.title, movie.icon);
+            bindPoster(app, poster, movie.title, movie.icon);   // the design: no light around the poster
             std::shared_ptr<const MovieInfo> info = app.vod().movieInfo(movie.streamId);
             if (info && info != backdropInfo) {
                 // get_vod_info arrived: its backdrop_path (if any) replaces the poster-derived art
@@ -411,7 +541,13 @@ namespace {
             meta->setText(join({movie.year > 0 ? std::to_string(movie.year) : "", fmt::rating(rating),
                                 fmt::duration(duration), res}));
             genre->setText(info ? info->genre : "");
-            tech->setText(info ? mediaLine(info->media, movie.extension) : "");
+            if (info) {
+                MediaParts mp = mediaParts(info->media, movie.extension);
+                columns->set({{tr("detail.video"), mp.video}, {tr("detail.audio"), mp.audio},
+                              {tr("detail.container"), mp.container}});
+            } else {
+                columns->set({});
+            }
             credits->setText(info ? join({info->director.empty() ? "" : tr("detail.director", {info->director}),
                                           info->cast.empty() ? "" : tr("detail.cast", {info->cast})}) : "");
             if (info) {
@@ -425,92 +561,110 @@ namespace {
             const HistoryEntry *p = app.library().progressOf(ContentType::Movie, movie.streamId);
             bool resumable = p && progress::inProgress(*p);
             bool watched = p && p->watched;
+            // "9:18 / 1:41:12" ........ "1 h 32 min left" over the bar; a watched movie: a check mark and Watched
             if (resumable) {
-                progressText->setText(tr("detail.stopped_at", {fmt::remaining(p->position, p->duration),
-                                                               fmt::clock(p->position)}));
+                progressText->setText(fmt::clock(p->position) + " / " + fmt::clock(p->duration));
+                progressLeft->setText(fmt::remaining(p->position, p->duration));
             } else {
                 progressText->setText(watched ? "\xE2\x9C\x93  " + tr("progress.watched") : "");
+                progressLeft->setText("");
             }
-            progressText->setColor(watched ? theme::success() : theme::textSecondary());
+            progressText->setColor(watched && !resumable ? theme::success() : theme::textSecondary());
             bar->setVisibility(resumable ? Visibility::Visible : Visibility::Hidden);
             if (resumable) {
                 bar->setFraction((float) progress::fraction(p->position, p->duration));
             }
 
-            // the text column, top to bottom: title, facts, genre, plot, progress, actions, people, technical line
+            // the text column, top to bottom: title, facts (+ genre), plot, progress, actions
             const float x = L::M_TEXT_X;
-            float y = L::M_POSTER_Y - 10 + title->height() + 12;
+            float y = L::M_POSTER_Y - 14 + title->height() + 10;
             meta->setPosition(x, y);
-            y += meta->getText().empty() ? 0 : meta->height() + 6;
+            y += meta->getText().empty() ? 0 : meta->height() + 4;
             genre->setPosition(x, y);
-            y += genre->getText().empty() ? 8 : genre->height() + 26;
+            y += genre->getText().empty() ? 22 : genre->height() + 24;
             plot->setPosition(x, y);
-            y += plot->getText().empty() ? 0 : plot->height() + 30;
+            y += plot->getText().empty() ? 0 : plot->height() + 36;
             if (!progressText->getText().empty()) {
                 progressText->setPosition(x, y);
+                progressLeft->setPosition(0, y);
                 y += progressText->height() + 12;
                 bar->setPosition(x, y);
-                y += resumable ? theme::PROGRESS_H + 30 : 18;
+                y += resumable ? L::PROGRESS_H + 40 : 22;
             }
-            buttonsY = std::max(y, L::M_BUTTONS_MIN_Y);
-            y = buttonsY + theme::BUTTON_H + 40;
-            credits->setPosition(x, y);
-            y += credits->getText().empty() ? 0 : credits->height() + 10;
-            tech->setPosition(x, y);
+            if (sourcesText != nullptr) {
+                // what the add-ons offer, right above the actions
+                sourcesText->setText(screens::sourcesSummary(app, sources, runtimeSeconds()));
+                sourcesText->setColor(sources.done && sources.options.empty() ? theme::warning() : theme::textSecondary());
+                sourcesText->setPosition(x, y);
+                y += sourcesText->height() + 22;
+            }
+            buttonsY = std::min(std::max(y, L::M_BUTTONS_MIN_Y), L::M_INFO_Y - 40 - L::BUTTON_H);
 
             bool fav = app.library().isFavorite(ContentType::Movie, movie.streamId);
             downloadsGen = app.downloads().generation();
             dl::Item d;
-            hasDownload = app.downloads().find(app.session().profile.id, dl::Kind::Movie, movie.streamId, d);
+            hasDownload = app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Movie, movie.streamId, d);
             bool local = hasDownload && d.state == dl::State::Completed
-                         && !offline::localFile(app.downloads(), app.session().profile.id, ContentType::Movie,
+                         && !offline::localFile(app.downloads(), iptv::libraryIdOf(app.session().profile), ContentType::Movie,
                                                 movie.streamId).empty();
             buttonCount = 0;
-            auto addButton = [this](Action a, const std::string &text) {
+            auto addButton = [this](Action a, const std::string &text, ui::Pict icon) {
+                if (buttonCount >= BUTTONS) {
+                    return;
+                }
                 actions[buttonCount] = a;
                 buttons[buttonCount]->setText(text);
+                buttons[buttonCount]->setIcon(icon);
                 buttonCount++;
             };
             if (resumable) {
-                // exactly there; from the downloaded file when there is one
-                addButton(Action::Resume, "\xE2\x96\xB6  " + tr(local ? "detail.resume_offline" : "detail.resume",
-                                                                {fmt::clock(p->position)}));
-                addButton(Action::StartOver, tr("common.start_over"));
+                // exactly there ("Resume 9:18"); from the downloaded file when there is one
+                addButton(Action::Resume, local ? tr("detail.resume_offline", {fmt::clock(p->position)})
+                                                : tr("detail.resume", {fmt::clock(p->position)}), ui::Pict::Play);
+                addButton(Action::StartOver, tr("common.start_over"), ui::Pict::None);
             } else {
-                addButton(Action::Play, "\xE2\x96\xB6  " + tr(local ? (watched ? "detail.play_again_offline" : "download.play_offline")
-                                                                     : (watched ? "detail.play_again" : "common.play")));
+                addButton(Action::Play, tr(local ? (watched ? "detail.play_again_offline" : "download.play_offline")
+                                                 : (watched ? "detail.play_again" : "common.play")), ui::Pict::Play);
                 if (watched) {
-                    addButton(Action::ResetProgress, tr("progress.mark_unwatched"));
+                    addButton(Action::ResetProgress, tr("progress.mark_unwatched"), ui::Pict::None);
                 }
             }
-            if (local) {
-                addButton(Action::DeleteDownload, tr("download.delete"));
-            } else if (hasDownload) {
-                addButton(Action::DownloadActions, "\xE2\x86\x93  " + downloadLabel(d, app.downloads().live()));
-            } else if (app.session().profile.supportsDownloads()) {
-                // (Stalker portals: single-use play links, no downloads)
-                addButton(Action::Download, "\xE2\x86\x93  " + tr("download.download"));
+            if (sourcesText != nullptr) {
+                addButton(Action::Sources, sources.options.empty() ? tr("detail.sources")
+                                                                   : tr("detail.sources_n", {std::to_string(sources.options.size())}),
+                          ui::Pict::None);
             }
-            addButton(Action::Favorite, fav ? "\xE2\x98\x85  " + tr("favorites.in_favorites")
-                                            : "\xE2\x98\x86  " + tr("favorites.add"));
+            if (local) {
+                addButton(Action::DeleteDownload, tr("download.delete"), ui::Pict::Trash);
+            } else if (hasDownload) {
+                addButton(Action::DownloadActions, downloadLabel(d, app.downloads().live()), ui::Pict::Download);
+            } else if (app.session().profile.supportsDownloads()
+                       || (app.session().profile.isAddon() && screens::bestTorrent(app, sources.options, runtimeSeconds()) >= 0)) {
+                // (Stalker portals: single-use play links, no downloads; NG27: add-ons: when a source is a torrent)
+                addButton(Action::Download, tr("download.download"), ui::Pict::Download);
+            }
+            addButton(Action::Favorite, fav ? tr("favorites.in_favorites") : tr("favorites.add"),
+                      fav ? ui::Pict::StarFilled : ui::Pict::Star);
             focus = std::min(focus, buttonCount - 1);
             refreshButtons();
         }
 
         void refreshButtons() {
-            // the primary action (Play / Resume) first and widest; the others follow on the same line
-            float x = L::M_TEXT_X;
+            // the primary action (Play / Resume) first; the others follow on the same line
             for (int i = 0; i < BUTTONS; i++) {
                 buttons[i]->setVisibility(i < buttonCount ? Visibility::Visible : Visibility::Hidden);
-                buttons[i]->setPosition(x, buttonsY);
                 buttons[i]->setFocused(i == focus);
-                x += buttons[i]->getSize().x + theme::SPACE_M;
             }
+            screens::layoutButtons(buttons, buttonCount, L::M_TEXT_X, buttonsY, L::M_TEXT_W);
         }
 
         Movie movie;
+        ui::Label *sourcesText = nullptr;                 // Stremio add-ons: what they offer for the movie
+        StremioService::StreamsUpdate sources;
+        CancelToken sourcesToken;
         std::string backdropUrl;                          // the provider's landscape backdrop ("" = none)
         std::shared_ptr<const MovieInfo> backdropInfo;    // the info backdropUrl was read from
+        ui::AmbientLight *light;
         ui::PosterView *poster;
         ui::Label *title;
         ui::Label *meta;
@@ -519,6 +673,8 @@ namespace {
         ui::Label *credits;
         ui::Label *plot;
         ui::Label *progressText;
+        ui::Label *progressLeft;
+        InfoColumns *columns;
         ui::ProgressBar *bar;
         float buttonsY = 600;
         ui::Button *buttons[BUTTONS];
@@ -543,19 +699,19 @@ namespace {
     public:
         SeriesDetailScreen(App &a, Series s) : Screen(a), series(std::move(s)) {
             ui::background(this);
-            // the clean dark page: no backdrop layer, no tint around the cover (v7-ux-14)
+            light = new ui::AmbientLight();
+            add(light);
             const FloatRect coverRect(L::S_COVER_X, L::S_COVER_Y, L::S_COVER_W, L::S_COVER_H);
-            screens::breadcrumb(this, tr("home.series"));
-            screens::posterShadow(this, coverRect);
+            screens::breadcrumb(this, screens::Section::Series);
             cover = new ui::PosterView(coverRect, theme::BODY);
             cover->setCornersRadius(theme::RADIUS);
             add(cover);
             screens::posterFrame(this, coverRect);
             const float x = L::S_TEXT_X;
-            title = ui::label(this, series.title, theme::TITLE, x, L::S_COVER_Y - 6, ui::Weight::SemiBold,
+            title = ui::label(this, series.title, theme::SERIES_TITLE, x, L::S_TITLE_Y - 8, ui::Weight::SemiBold,
                               theme::textStrong());
             if (title->width() > L::S_TEXT_W) {
-                title->setCharSize(theme::HEADING);   // one line: the actions keep their place
+                title->setCharSize(theme::TITLE);   // one line: the actions keep their place
             }
             title->setMaxWidth(L::S_TEXT_W);
             meta = ui::label(this, "", theme::BODY, x, 0, ui::Weight::Regular, theme::textSecondary());
@@ -563,14 +719,17 @@ namespace {
             plot = ui::label(this, "", theme::LABEL, x, 0, ui::Weight::Regular, theme::textPrimary());
             plot->setMaxWidth(L::S_PLOT_W);
             plot->setMaxLines(2);   // a short plot: the actions keep their line, bottom-aligned with the cover
-            for (int i = 0; i < 2; i++) {
-                // the main button holds "Resume S01E03 · 1:02:15"
-                float bw = i == 0 ? L::S_RESUME_W : L::S_FAVORITE_W;
-                buttons[i] = new ui::Button("", FloatRect(x + (float) i * (L::S_RESUME_W + theme::SPACE_M), L::S_BUTTONS_Y,
-                                                          bw, L::S_BUTTON_H), i == 0);
+            // the main button, favorite, the selected season's downloads
+            for (int i = 0; i < MAX_BUTTONS; i++) {
+                buttons[i] = new ui::Button("", FloatRect(x, L::S_BUTTONS_Y, L::BUTTON_MIN_W, L::S_BUTTON_H), i == 0);
                 add(buttons[i]);
             }
-            seasonLayer = new RectangleShape(FloatRect(theme::SAFE_X, L::S_SEASONS_Y, theme::CONTENT_W, L::S_CHIP_H));
+            // design-references/series-details.webp: the seasons as text tabs between two hairlines
+            ui::box(this, FloatRect(theme::SAFE_X, L::S_TABS_RULE_Y, theme::CONTENT_W, 1), theme::divider(), 0);
+            ui::box(this, FloatRect(theme::SAFE_X, L::S_SEASONS_Y + L::S_CHIP_H + 4, theme::CONTENT_W, 1),
+                    theme::dividerSoft(), 0);
+            seasonLayer = new RectangleShape(FloatRect(theme::SAFE_X - ui::Chip::PAD, L::S_SEASONS_Y, L::S_SEASONS_W,
+                                                       L::S_CHIP_H));   // the first tab's text starts at the margin
             seasonLayer->setFillColor(theme::none());
             add(seasonLayer);
             episodes = new ui::ListView(FloatRect(theme::SAFE_X, L::S_EPISODES_Y, theme::CONTENT_W, L::S_EPISODES_H),
@@ -590,6 +749,11 @@ namespace {
         }
 
         const char *name() const override { return "series-detail"; }
+
+        ~SeriesDetailScreen() override {
+            sourcesToken.cancel();
+            episodeDlToken.cancel();
+        }
 
         void onEnter() override {
             requestImages();
@@ -631,12 +795,13 @@ namespace {
                 lastDownloadRefresh = now;   // episode download states / percentages
                 downloadsGen = app.downloads().generation();
                 liveDownload = app.downloads().live();
+                updateSeasonButton();
                 episodes->reload();
                 redraw();
             }
             if (app.images().generation() != imageGen) {
                 imageGen = app.images().generation();
-                bindPoster(app, cover, series.title, series.cover, false);
+                bindPoster(app, cover, series.title, series.cover);
                 episodes->reload();   // episode stills
                 redraw();
             }
@@ -654,27 +819,40 @@ namespace {
         C2DObject *createRow(float w, float h) override {
             EpisodeRow r;
             r.bg = new ui::RowFrame(w, h, 0);
+            ui::box(r.bg, FloatRect(0, h + L::S_ROW_GAP / 2, w, 1), theme::dividerSoft(), 0);   // the rows' separator
             // the still when the provider has one; otherwise a text tile with the episode number (never a fake image)
-            const float tx = 16;
+            const float tx = 14;
             r.thumb = new ui::PosterView(FloatRect(tx, (h - L::S_THUMB_H) / 2, L::S_THUMB_W, L::S_THUMB_H), theme::LABEL);
             r.thumb->setCornersRadius(theme::RADIUS_SMALL);
             // source-aware (ui/image_fit.h Poster): a real 16:9 still fills the tile; a portrait image (providers often
             // repeat the series cover) is shown whole instead of being cropped to a 16:9 fragment
             r.bg->add(r.thumb);
             const float x = tx + L::S_THUMB_W + 28;
-            r.name = ui::label(r.bg, "", theme::BODY, x, 20);
-            r.name->setMaxWidth(w - x - 360);
-            r.code = ui::label(r.bg, "", theme::LABEL, x, 60, ui::Weight::SemiBold, theme::textSecondary());
-            r.detail = ui::label(r.bg, "", theme::LABEL, x, 60, ui::Weight::Regular, theme::textMuted());
-            r.detail->setMaxWidth(w - x - 360 - 120);
-            r.state = ui::label(r.bg, "", theme::LABEL, 0, ui::Label::centerOffset(theme::LABEL, h), ui::Weight::SemiBold,
-                                theme::success());
-            r.state->setAlign(ui::Align::Right, w - 28);
+            // the right end: a hairline, then the episode's download ("Download", "42%", "Downloaded")
+            const float dlX = w - DL_COL_W;
+            r.rule = ui::box(r.bg, FloatRect(dlX, 22, 1, h - 44), theme::divider(), 0);
+            r.dlIcon = new ui::Pictogram(ui::Pict::Download, 26, theme::textSecondary());
+            r.dlIcon->setPosition(dlX + 30, (h - 26) / 2);
+            r.bg->add(r.dlIcon);
+            r.dlText = ui::label(r.bg, "", theme::LABEL, dlX + 68, ui::Label::centerOffset(theme::LABEL, h),
+                                 ui::Weight::Regular, theme::textSecondary());
+            r.dlText->setMaxWidth(DL_COL_W - 84);
+            const float right = dlX - 30;
+            r.name = ui::label(r.bg, "", theme::BODY, x, 16, ui::Weight::SemiBold);
+            r.name->setMaxWidth(right - x - 300);
+            r.code = ui::label(r.bg, "", theme::LABEL, x, 54, ui::Weight::Regular, theme::textSecondary());
+            r.detail = ui::label(r.bg, "", theme::LABEL, x, 54, ui::Weight::Regular, theme::textSecondary());
+            r.detail->setMaxWidth(right - x - 300 - 120);
+            r.state = ui::label(r.bg, "", theme::LABEL, 0, ui::Label::centerOffset(theme::LABEL, h), ui::Weight::Regular,
+                                theme::textSecondary());
+            r.state->setAlign(ui::Align::Right, right);
+            r.check = new ui::Pictogram(ui::Pict::Check, 24, theme::success());   // placed before the text in bindRow
+            r.bg->add(r.check);
             // in progress: "24:16 / 57:00" above a bar
             r.time = ui::label(r.bg, "", theme::CAPTION, 0, ui::Label::centerOffset(theme::CAPTION, h) - 14,
-                               ui::Weight::SemiBold, theme::textSecondary());
-            r.time->setAlign(ui::Align::Right, w - 28);
-            r.bar = new ui::ProgressBar(FloatRect(w - 28 - 240, h / 2 + 14, 240, theme::PROGRESS_H));
+                               ui::Weight::Regular, theme::textSecondary());
+            r.time->setAlign(ui::Align::Right, right);
+            r.bar = new ui::ProgressBar(FloatRect(right - 220, h / 2 + 14, 220, L::PROGRESS_H));
             r.bg->add(r.bar);
             rows.push_back(r);
             return r.bg;
@@ -695,29 +873,32 @@ namespace {
                 std::shared_ptr<ImageSet> still = ep.image.empty() ? nullptr : app.images().get(ImageKind::Poster, ep.image);
                 r.thumb->set(tr("episode.short", {std::to_string(ep.number)}), still ? still->at(0).texture : nullptr,
                              still ? still->at(0).size : Vector2i());
-                r.code->setText(fmt::episodeCode(ep.season, ep.number));
+                r.code->setText(tr("episode.code_short", {std::to_string(ep.season), std::to_string(ep.number)}));
                 r.name->setText(ep.title.empty() ? tr("episode.number", {std::to_string(ep.number)}) : ep.title);
-                r.name->setWeight(focused ? ui::Weight::SemiBold : ui::Weight::Regular);
                 r.name->setColor(focused ? theme::textStrong() : theme::textPrimary());
                 std::string detail = join({fmt::duration(ep.durationSeconds), fmt::resolution(ep.media.width, ep.media.height)});
-                // "✓ Watched", and the download: "↓ Downloaded" / "↓ 42%" / "↓ Queued"...
-                std::string st = state == seriesplan::EpisodeState::Watched ? "\xE2\x9C\x93  " + tr("progress.watched") : "";
-                dl::Item d;
-                bool hasDl = app.downloads().find(app.session().profile.id, dl::Kind::Episode, ep.id, d);
-                if (hasDl) {
-                    std::string ds = "\xE2\x86\x93 " + (d.state == dl::State::Completed ? tr("download.badge")
-                                                                                         : downloadLabel(d, liveDownload));
-                    if (partial) {
-                        // the right side shows the position and its bar: the download goes on the detail line
-                        detail = join({detail, ds});
-                    } else {
-                        st = st.empty() ? ds : ds + "   " + st;
-                    }
-                }
                 r.detail->setText(detail.empty() ? "" : "\xC2\xB7  " + detail);
                 r.detail->setPosition(r.code->getPosition().x + r.code->width() + 10, r.code->getPosition().y);
-                r.state->setText(st);
-                r.state->setColor(hasDl && d.state == dl::State::Failed ? theme::danger() : theme::success());
+                // "Watched ✓" at the right; the download in its own column: "Download" / "42%" / "Downloaded"
+                bool watchedEp = state == seriesplan::EpisodeState::Watched;
+                r.state->setText(watchedEp ? tr("progress.watched") : "");
+                r.check->setVisibility(watchedEp ? Visibility::Visible : Visibility::Hidden);
+                r.check->setPosition(w(r) - DL_COL_W - 30 - r.state->width() - 36, (L::S_ROW_H - 24) / 2);
+                dl::Item d;
+                bool hasDl = app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Episode, ep.id, d);
+                const bool canDl = app.session().profile.supportsDownloads() || app.session().profile.isAddon();
+                bool dlCol = hasDl || canDl;
+                r.rule->setVisibility(dlCol ? Visibility::Visible : Visibility::Hidden);
+                r.dlIcon->setVisibility(dlCol ? Visibility::Visible : Visibility::Hidden);
+                // nothing downloaded yet: the icon alone, "Download" next to it on the focused row
+                r.dlText->setText(!dlCol ? "" : !hasDl ? (focused ? tr("download.download") : "")
+                                              : d.state == dl::State::Completed ? tr("download.badge")
+                                                                                 : downloadLabel(d, liveDownload));
+                const Color dlColor = hasDl && d.state == dl::State::Failed ? theme::danger()
+                                      : hasDl && d.state == dl::State::Completed ? theme::success()
+                                      : focused ? theme::textPrimary() : theme::textSecondary();
+                r.dlText->setColor(dlColor);
+                r.dlIcon->setColor(dlColor);
                 double total = p && p->duration > 0 ? p->duration : ep.durationSeconds;
                 r.time->setText(partial ? (total > 0 ? fmt::clock(p->position) + " / " + fmt::clock(total)
                                                      : fmt::clock(p->position)) : "");
@@ -802,7 +983,8 @@ namespace {
                     return;
                 case PadButton::Square:
                     if (!e.repeat) {
-                        if (focus == 2 && count() > 0 && app.session().profile.supportsDownloads()) {
+                        if (focus == 2 && count() > 0
+                            && (app.session().profile.supportsDownloads() || app.session().profile.isAddon())) {
                             episodeDownload(seasonIndex, episodes->selected());   // download / pause / resume
                         } else {
                             activate(Action::Favorite);
@@ -830,7 +1012,8 @@ namespace {
         enum class Action {
             Resume,
             Favorite,
-            Retry
+            Retry,
+            Season
         };
 
         struct EpisodeRow {
@@ -842,7 +1025,15 @@ namespace {
             ui::Label *state;
             ui::Label *time;
             ui::ProgressBar *bar;
+            ui::Pictogram *check;
+            RectangleShape *rule;
+            ui::Pictogram *dlIcon;
+            ui::Label *dlText;
         };
+
+        static constexpr float DL_COL_W = 250;
+
+        static float w(const EpisodeRow &r) { return r.bg->getSize().x; }   // the episode's download column at the row's right end
 
         bool hasSeasons() const { return info && !info->seasons.empty(); }
 
@@ -886,7 +1077,7 @@ namespace {
             it.durationHint = ep.durationSeconds;
             it.cmd = ep.cmd;
             it.linkSeries = ep.linkSeries;
-            offline::preferLocal(app.downloads(), it, app.session().profile.id);   // a downloaded episode
+            offline::preferLocal(app.downloads(), it, iptv::libraryIdOf(app.session().profile));   // a downloaded episode
             return it;
         }
 
@@ -911,7 +1102,7 @@ namespace {
         void episodeDownload(int season, int index) {
             const Episode &ep = info->seasons[(size_t) season].episodes[(size_t) index];
             dl::Item d;
-            if (app.downloads().find(app.session().profile.id, dl::Kind::Episode, ep.id, d)) {
+            if (app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Episode, ep.id, d)) {
                 if (d.state == dl::State::Completed) {
                     episodeMenu(season, index);
                 } else if (d.state == dl::State::Downloading || d.state == dl::State::Queued
@@ -926,6 +1117,30 @@ namespace {
                 }
                 return;
             }
+            if (app.session().profile.isAddon()) {
+                // NG27: the add-ons are asked for the episode's sources; the best torrent among them is downloaded
+                dl::Item base = episodeItem(ep);
+                std::string id = ep.id;
+                double runtime = ep.durationSeconds;
+                std::weak_ptr<bool> w = aliveToken;
+                app.toast(tr("detail.sources_searching"));
+                episodeDlToken.cancel();
+                episodeDlToken = app.sources().addons().streams(app.session().profile, true, id,
+                        [this, w, base, runtime](const StremioService::StreamsUpdate &u) {
+                    if (!w.lock() || !u.done) {
+                        return;
+                    }
+                    int t = screens::bestTorrent(app, u.options, runtime);
+                    if (t < 0) {
+                        app.toast(tr("download.no_torrent"));
+                        return;
+                    }
+                    dl::Item d = screens::torrentDownload(app, base, u.options[(size_t) t]);
+                    App *a = &app;
+                    screens::withTorrentConsent(app, [a, d] { announceEnqueue(*a, a->downloads().enqueue(d)); });
+                });
+                return;
+            }
             announceEnqueue(app, app.downloads().enqueue(episodeItem(ep)));
         }
 
@@ -936,14 +1151,14 @@ namespace {
             const HistoryEntry *p = app.library().progressOf(ContentType::Series, ep.id);
             bool partial = seriesplan::episodeState(p) == seriesplan::EpisodeState::InProgress;
             dl::Item d;
-            bool hasDl = app.downloads().find(app.session().profile.id, dl::Kind::Episode, ep.id, d);
+            bool hasDl = app.downloads().find(iptv::libraryIdOf(app.session().profile), dl::Kind::Episode, ep.id, d);
             bool local = hasDl && d.state == dl::State::Completed;
             names.push_back(partial ? tr(local ? "detail.resume_offline" : "detail.resume", {fmt::clock(p->position)})
                                     : tr(local ? "download.play_offline" : "common.play"));
             acts.push_back([this, season, index] { playEpisode(season, index, true); });
             std::string key = hasDl ? d.key : "";
             std::string name = fmt::episodeCode(ep.season, ep.number);
-            bool downloadable = app.session().profile.supportsDownloads();
+            bool downloadable = app.session().profile.supportsDownloads() || app.session().profile.isAddon();
             if (!downloadable) {
                 // a Stalker portal: play only
             } else if (!hasDl) {
@@ -980,6 +1195,10 @@ namespace {
                 names.push_back(tr("download.cancel"));
                 acts.push_back([this, key] { app.downloads().cancel(key); });
             }
+            if (app.session().profile.isAddon()) {
+                names.push_back(tr("detail.choose_source"));
+                acts.push_back([this, season, index] { chooseEpisodeSource(season, index); });
+            }
             const Season &s = info->seasons[(size_t) season];
             if (downloadable) {
                 names.push_back(tr("download.download_season", {std::to_string(s.number)}));
@@ -997,29 +1216,128 @@ namespace {
                     }));
         }
 
-        // every episode of a season that is not downloaded yet, after the user agrees
-        void confirmSeasonDownload(int season) {
-            const Season &s = info->seasons[(size_t) season];
-            int missing = 0;
-            for (const Episode &ep: s.episodes) {
-                dl::Item d;
-                missing += app.downloads().find(app.session().profile.id, dl::Kind::Episode, ep.id, d) ? 0 : 1;
+        // ------------------------------------------------------------------ the season's downloads (season_plan.h)
+        dl::SeasonStatus seasonState(int season) const {
+            std::vector<std::string> ids;
+            if (info && season >= 0 && season < (int) info->seasons.size()) {
+                for (const Episode &ep: info->seasons[(size_t) season].episodes) {
+                    ids.push_back(ep.id);
+                }
             }
-            if (missing == 0) {
-                app.toast(tr("download.season_done"));
+            return dl::seasonStatus(app.downloads().items(), app.downloads().live(), iptv::libraryIdOf(app.session().profile), ids);
+        }
+
+        void updateSeasonButton() {
+            if (seasonButton < 0 || !info || seasonIndex >= (int) info->seasons.size()) {
                 return;
             }
-            app.push(screens::makeDialog(app, tr("download.season_title", {std::to_string(s.number)}),
-                                         tr("download.season_text", {i18n::count("download.episodes", missing)}),
-                                         {tr("common.cancel"), tr("download.download")}, guardedChoice([this, season](int c) {
+            const std::string number = std::to_string(info->seasons[(size_t) seasonIndex].number);
+            const dl::SeasonStatus s = seasonState(seasonIndex);
+            std::string text = tr("download.download_season", {number});
+            if (s.total > 0 && s.completed == s.total) {
+                text = tr("download.season_complete", {number});
+            } else if (s.missing < s.total) {
+                text = tr("download.season_progress", {number, std::to_string(s.completed), std::to_string(s.total)});
+            }
+            buttons[seasonButton]->setIcon(ui::Pict::Download);
+            buttons[seasonButton]->setText(text);
+            screens::layoutButtons(buttons, buttonCount, L::S_TEXT_X, L::S_BUTTONS_Y, L::S_TEXT_W);
+        }
+
+        // nothing in Downloads yet: ask and queue everything; else the season's actions
+        void seasonDownloads(int season) {
+            if (!info || season < 0 || season >= (int) info->seasons.size()) {
+                return;
+            }
+            const std::string number = std::to_string(info->seasons[(size_t) season].number);
+            const dl::SeasonStatus s = seasonState(season);
+            if (s.total == 0 || s.missing == s.total) {
+                confirmSeasonDownload(season);
+                return;
+            }
+            std::vector<std::string> names;
+            std::vector<std::function<void()>> acts;
+            if (s.canQueue()) {
+                names.push_back(tr(s.missing > 0 ? "download.season_rest" : "download.season_resume"));
+                acts.push_back([this, season] { confirmSeasonDownload(season); });
+            }
+            if (s.running > 0) {
+                names.push_back(tr("download.season_pause"));
+                acts.push_back([this, season] {
+                    app.downloads().pauseAll(seasonState(season).active);
+                    app.toast(tr("download.paused_toast"));
+                });
+            }
+            if (!s.unfinished.empty()) {
+                names.push_back(tr("download.season_cancel"));
+                acts.push_back([this, season, number] {
+                    app.push(screens::makeDialog(app, tr("download.season_cancel_title", {number}),
+                                                 tr("download.season_cancel_text"),
+                                                 {tr("common.cancel"), tr("download.season_cancel")},
+                                                 guardedChoice([this, season](int c) {
+                                if (c == 1) {
+                                    // the current list: an episode finished meanwhile is kept
+                                    app.downloads().cancelAll(seasonState(season).unfinished);
+                                    app.toast(tr("download.cancelled"));
+                                }
+                            }), true));
+                });
+            }
+            names.push_back(tr("downloads.open"));
+            acts.push_back([this] { app.push(screens::makeDownloads(app)); });
+            std::string heading = tr("download.season_progress", {number, std::to_string(s.completed),
+                                                                 std::to_string(s.total)});
+            if (s.doneBytes > 0) {
+                heading += "  \xC2\xB7  " + dl::formatBytes(s.doneBytes);
+            }
+            if (s.failed > 0) {
+                heading += "  \xC2\xB7  " + i18n::count("download.season_failed", s.failed);
+            }
+            std::weak_ptr<bool> w = aliveToken;
+            app.push(screens::makeMenu(app, heading, names, -1, [w, acts](int i) {
+                if (w.lock() && i >= 0 && i < (int) acts.size()) {
+                    acts[(size_t) i]();
+                }
+            }));
+        }
+
+        // queues every episode that is not downloaded, running or queued, after the user agrees
+        void confirmSeasonDownload(int season) {
+            if (!info || season < 0 || season >= (int) info->seasons.size()) {
+                return;
+            }
+            const dl::SeasonStatus s = seasonState(season);
+            if (!s.canQueue()) {
+                app.toast(tr(s.restartNeeded > 0 ? "download.season_restart_needed" : "download.season_done"));
+                return;
+            }
+            // the provider gives no file sizes: they are known only once each download starts
+            const int64_t free = app.downloads().freeBytes();
+            std::string text = tr("download.season_text",
+                                  {i18n::count("download.episodes", s.missing + s.paused + s.failed - s.restartNeeded)})
+                               + " " + (free >= 0 ? tr("download.season_size_unknown_free", {dl::formatBytes(free)})
+                                                  : tr("download.season_size_unknown"));
+            app.push(screens::makeDialog(app, tr("download.season_title",
+                                                 {std::to_string(info->seasons[(size_t) season].number)}),
+                                         text, {tr("common.cancel"), tr("download.download")},
+                                         guardedChoice([this, season](int c) {
                         if (c != 1 || !info || season >= (int) info->seasons.size()) {
                             return;
                         }
-                        int added = 0;
+                        std::vector<dl::Item> items;
                         for (const Episode &ep: info->seasons[(size_t) season].episodes) {
-                            added += app.downloads().enqueue(episodeItem(ep)) == dl::DownloadManager::Enqueue::Added;
+                            items.push_back(episodeItem(ep));
                         }
-                        app.toast(i18n::count("download.season_queued", added), ToastKind::Success);
+                        const dl::SeasonQueued q = dl::queueSeason(app.downloads(), items);
+                        const int queued = q.added + q.resumed;
+                        if (q.noProfile) {
+                            app.toast(tr("download.problem.profile_missing"), ToastKind::Error);
+                        } else if (q.noSpace) {
+                            app.toast(tr("download.season_no_space", {std::to_string(queued)}), ToastKind::Error);
+                        } else {
+                            app.toast(i18n::count("download.season_queued", queued), ToastKind::Success);
+                        }
+                        updateSeasonButton();
                         episodes->reload();
                     })));
         }
@@ -1033,12 +1351,44 @@ namespace {
             };
         }
 
-        void playEpisode(int season, int episode, bool resume) {
+        // Stremio add-ons: every add-on's streams for the episode, then the source picker (the episode plays with the
+        // stream chosen; Automatic leaves the choice to the player)
+        void chooseEpisodeSource(int season, int index) {
+            if (!info || season >= (int) info->seasons.size() || index >= (int) info->seasons[(size_t) season].episodes.size()) {
+                return;
+            }
+            const Episode &ep = info->seasons[(size_t) season].episodes[(size_t) index];
+            std::string id = ep.id;
+            double runtime = ep.durationSeconds;
+            std::string title = fmt::episodeCode(ep.season, ep.number) + "  " + series.title;
+            app.toast(tr("detail.sources_searching"));
+            sourcesToken.cancel();
+            std::weak_ptr<bool> w = aliveToken;
+            sourcesToken = app.sources().addons().streams(app.session().profile, true, id,
+                                                          [this, w, season, index, id, title, runtime](const StremioService::StreamsUpdate &u) {
+                if (!w.lock() || !u.done) {
+                    return;
+                }
+                if (u.options.empty()) {
+                    app.toast(screens::sourcesSummary(app, u), ToastKind::Error);
+                    return;
+                }
+                screens::showSourceSheet(app, title, id, u, runtime, [this, w, season, index](const std::string &key,
+                                                                                      const std::string &) {
+                    if (w.lock()) {
+                        playEpisode(season, index, true, key);
+                    }
+                });
+            });
+        }
+
+        void playEpisode(int season, int episode, bool resume, const std::string &pickedStream = "") {
             if (!info || season < 0 || season >= (int) info->seasons.size() || episode < 0
                 || episode >= (int) info->seasons[(size_t) season].episodes.size()) {
                 return;
             }
             VodItem it = episodeVodItem(info->seasons[(size_t) season].episodes[(size_t) episode]);
+            it.pickedStream = pickedStream;
             std::weak_ptr<bool> alive = aliveToken;
             app.push(screens::playSeriesEpisode(app, it, resume, [this, alive](const std::string &id) {
                 if (alive.lock()) {
@@ -1062,6 +1412,7 @@ namespace {
                 }
                 case Action::Favorite: {
                     bool on = app.library().toggleFavorite(ContentType::Series, series.seriesId);
+                    app.favoriteChanged(ContentType::Series, series.seriesId, on);
                     app.saveLibrary();
                     app.toast(tr(on ? "favorites.added" : "favorites.removed"), on ? ToastKind::Success
                                                                                   : ToastKind::Info);
@@ -1071,6 +1422,9 @@ namespace {
                 case Action::Retry:
                     app.vod().requestSeriesInfo(app.session().profile, series.seriesId, true);
                     refreshAll();
+                    return;
+                case Action::Season:
+                    seasonDownloads(seasonIndex);
                     return;
             }
         }
@@ -1083,6 +1437,7 @@ namespace {
             episodes->setSelected(0);
             episodes->reload();
             buildChips();
+            updateSeasonButton();
             if (focus == 2 && count() == 0) {
                 setFocus(1);
             }
@@ -1113,10 +1468,13 @@ namespace {
 
         void refreshFocus() {
             showPlot();
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < MAX_BUTTONS; i++) {
                 buttons[i]->setVisibility(i < buttonCount ? Visibility::Visible : Visibility::Hidden);
                 buttons[i]->setFocused(focus == 0 && i == buttonFocus);
+                // the light main button only while the actions have the focus (design-references/series-details.webp)
+                buttons[i]->setPrimary(i == 0 && focus == 0 && actions[0] != Action::Favorite);
             }
+            screens::layoutButtons(buttons, buttonCount, L::S_TEXT_X, L::S_BUTTONS_Y, L::S_TEXT_W);
             episodes->setFocused(focus == 2);
             buildChips();
             requestImages();   // stills of the episodes now on screen
@@ -1203,7 +1561,25 @@ namespace {
                     series.genre = d.genre;
                 }
                 seriesplan::Action a = plan();
-                if (a.kind != seriesplan::Kind::None && returnEpisode.empty()) {
+                if (wantSeason > 0) {
+                    // opened for one season / episode (a search like "dark s01e03"): that one, in the episode list
+                    for (size_t si = 0; si < info->seasons.size(); si++) {
+                        if (info->seasons[si].number != wantSeason) {
+                            continue;
+                        }
+                        seasonIndex = (int) si;
+                        int at = 0;
+                        const auto &eps = info->seasons[si].episodes;
+                        for (size_t e = 0; e < eps.size(); e++) {
+                            if (eps[e].number == wantEpisode) {
+                                at = (int) e;
+                            }
+                        }
+                        episodes->setSelected(at);
+                        setFocus(2);
+                    }
+                    wantSeason = 0;
+                } else if (a.kind != seriesplan::Kind::None && returnEpisode.empty()) {
                     seasonIndex = a.season;   // open on the episode the main button plays
                     episodes->setSelected(a.episode);
                 }
@@ -1211,7 +1587,7 @@ namespace {
                 requestImages();   // the stills of the season shown
             }
             imageGen = app.images().generation();
-            bindPoster(app, cover, series.title, series.cover, false);
+            bindPoster(app, cover, series.title, series.cover);
             meta->setText(join({series.year > 0 ? std::to_string(series.year) : "", fmt::rating(series.rating),
                                 series.genre,
                                 series.runtimeMinutes > 0 ? tr("detail.per_episode", {std::to_string(series.runtimeMinutes)}) : "",
@@ -1219,7 +1595,7 @@ namespace {
             showPlot();
             // title, facts, short plot; the actions are bottom-aligned with the cover (people are left out:
             // the top stays compact so four episodes are on screen)
-            float y = L::S_COVER_Y - 6 + title->height() + 10;
+            float y = L::S_TITLE_Y + title->height() + 8;
             meta->setPosition(L::S_TEXT_X, y);
             y += meta->height() + 10;
             plot->setPosition(L::S_TEXT_X, y);
@@ -1242,15 +1618,25 @@ namespace {
             seriesplan::Action a = plan();
             if (info && a.kind != seriesplan::Kind::None) {
                 actions[buttonCount] = Action::Resume;
-                buttons[buttonCount++]->setText("\xE2\x96\xB6  " + seriesplan::label(a, *info));
+                buttons[buttonCount]->setIcon(ui::Pict::Play);
+                buttons[buttonCount++]->setText(seriesplan::label(a, *info));
             } else if (!info && !error.empty()) {
                 actions[buttonCount] = Action::Retry;
+                buttons[buttonCount]->setIcon(ui::Pict::Restart);
                 buttons[buttonCount++]->setText(tr("common.try_again"));
             }
             bool fav = app.library().isFavorite(ContentType::Series, series.seriesId);
             actions[buttonCount] = Action::Favorite;
-            buttons[buttonCount++]->setText(fav ? "\xE2\x98\x85  " + tr("favorites.in_favorites")
-                                                : "\xE2\x98\x86  " + tr("favorites.add"));
+            buttons[buttonCount]->setIcon(fav ? ui::Pict::StarFilled : ui::Pict::Star);
+            buttons[buttonCount++]->setText(fav ? tr("favorites.in_favorites") : tr("favorites.add"));
+            // sources with downloads only. The third button keeps its place: without a main button (nothing to play) it
+            // is not offered
+            seasonButton = -1;
+            if (buttonCount == 2 && hasSeasons() && app.session().profile.supportsDownloads()) {
+                seasonButton = buttonCount;
+                actions[buttonCount++] = Action::Season;
+                updateSeasonButton();
+            }
             buttonFocus = std::min(buttonFocus, buttonCount - 1);
             if (focus != 0 && !hasSeasons()) {
                 focus = 0;
@@ -1261,12 +1647,15 @@ namespace {
 
         Series series;
         std::shared_ptr<const SeriesInfo> info;
+        ui::AmbientLight *light;
         ui::PosterView *cover;
         ui::Label *title;
         ui::Label *meta;
         ui::Label *plot;
-        ui::Button *buttons[2];
-        Action actions[2] = {Action::Resume, Action::Favorite};
+        static constexpr int MAX_BUTTONS = 3;   // main button, favorite, the season's downloads
+        ui::Button *buttons[MAX_BUTTONS];
+        int seasonButton = -1;   // its index in buttons (-1: not offered)
+        Action actions[MAX_BUTTONS] = {Action::Resume, Action::Favorite, Action::Season};
         RectangleShape *seasonLayer;
         ui::ListView *episodes;
         ui::Label *stateText;
@@ -1274,7 +1663,13 @@ namespace {
         ui::HintBar *hints;
         std::vector<EpisodeRow> rows;
         std::shared_ptr<bool> aliveToken = std::make_shared<bool>(true);
+        CancelToken sourcesToken;   // Stremio add-ons: an episode's streams for the source picker
+        CancelToken episodeDlToken;   // NG27: an episode's streams for its torrent download
         std::string returnEpisode;
+    public:
+        int wantSeason = 0;    // open on this season (number) and episode (number, 0 = the first) once the list is in
+        int wantEpisode = 0;
+    private:
         int seasonIndex = 0;
         int focus = 0;
         int buttonFocus = 0;
@@ -1295,5 +1690,12 @@ namespace screens {
 
     Screen *makeSeriesDetail(App &app, const Series &series) {
         return new SeriesDetailScreen(app, series);
+    }
+
+    Screen *makeSeriesDetail(App &app, const Series &series, int season, int episode) {
+        auto *d = new SeriesDetailScreen(app, series);
+        d->wantSeason = season;
+        d->wantEpisode = episode;
+        return d;
     }
 }

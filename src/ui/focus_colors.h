@@ -23,8 +23,14 @@ namespace ui {
                     return theme::accentMuted();
                 case Fill::FocusTint:
                     return theme::focus();
+                case Fill::Light:
+                    return theme::light();
+                case Fill::LightFocus:
+                    return theme::lightFocus();
                 case Fill::DangerSurface:
                     return theme::dangerSurface();
+                case Fill::Danger:
+                    return theme::danger();
                 default:
                     return theme::none();
             }
@@ -38,11 +44,23 @@ namespace ui {
                     return theme::textStrong();
                 case Text::OnAccent:
                     return theme::onAccent();
+                case Text::OnDanger:
+                case Text::OnLight:
+                    return theme::textOnLight();
                 case Text::Muted:
                     return theme::textMuted();
                 default:
                     return theme::textPrimary();
             }
+        }
+
+        // the ring of the focused control, or the quiet edge of a boxed one at rest (thickness: ringWidth)
+        inline c2d::Color ringColor(const Look &l) {
+            return l.ring ? theme::accent() : l.frame ? theme::controlEdge() : theme::none();
+        }
+
+        inline float ringWidth(const Look &l) {
+            return l.ring ? theme::FOCUS_RING : l.frame ? theme::EDGE : 0;
         }
 
         inline c2d::Color color(Edge e) {

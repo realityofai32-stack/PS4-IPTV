@@ -168,6 +168,14 @@ def ipc_session(mpv, path, app_options):
                              "--input-ipc-server=" + sock_path, path], stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
     ok = True
+
+    def step(name, passed, detail=""):
+        """One named check of the session: a failure says which one it was and what was seen."""
+        nonlocal ok
+        if not passed:
+            print("      IPC step failed: %s %s" % (name, detail))
+            ok = False
+
     try:
         for _ in range(100):
             if os.path.exists(sock_path):
@@ -190,30 +198,38 @@ def ipc_session(mpv, path, app_options):
         def prop(name):
             return cmd("get_property", name).get("data")
 
-        for _ in range(100):
-            if prop("duration"):
+        # playing: the duration is known a little before the first position is (time-pos is unavailable until then)
+        for _ in range(200):
+            if prop("duration") and prop("time-pos") is not None:
                 break
             time.sleep(0.05)
         # pause / resume
-        ok &= cmd("set_property", "pause", True)["error"] == "success"
+        step("pause", cmd("set_property", "pause", True)["error"] == "success")
         t1 = prop("time-pos")
         time.sleep(0.5)
         t2 = prop("time-pos")
-        ok &= t1 is not None and abs(t2 - t1) < 0.05
-        ok &= cmd("set_property", "pause", False)["error"] == "success" and prop("pause") is False
+        step("position stands still while paused", t1 is not None and t2 is not None and abs(t2 - t1) < 0.05,
+             (t1, t2))
+        step("resume", cmd("set_property", "pause", False)["error"] == "success" and prop("pause") is False)
         # seek (Playback::seekTo: absolute+keyframes)
-        ok &= cmd("seek", "6.0", "absolute+keyframes")["error"] == "success"
-        time.sleep(0.3)
-        ok &= abs((prop("time-pos") or 0) - 6.0) < 1.5
+        r = cmd("seek", "6.0", "absolute+keyframes")
+        step("seek", r["error"] == "success", r)
+        for _ in range(100):   # until the seek is done
+            time.sleep(0.05)
+            if prop("seeking") is False and prop("time-pos") is not None:
+                break
+        pos = prop("time-pos")
+        step("position after the seek", abs((pos or 0) - 6.0) < 1.5, pos)
         # tracks: two audio tracks, embedded + external subtitles; switch at runtime (aid / sid)
         tl = prop("track-list") or []
         audio = [t for t in tl if t["type"] == "audio"]
         subs = [t for t in tl if t["type"] == "sub"]
         external = [t for t in subs if t.get("external")]
-        ok &= len(audio) == 2 and len(subs) == 3 and len(external) == 1
-        ok &= cmd("set_property", "aid", 2)["error"] == "success" and prop("aid") == 2
-        ok &= cmd("set_property", "sid", external[0]["id"] if external else 1)["error"] == "success"
-        ok &= cmd("set_property", "sid", "no")["error"] == "success"
+        step("track list", len(audio) == 2 and len(subs) == 3 and len(external) == 1,
+             (len(audio), len(subs), len(external)))
+        step("audio track", cmd("set_property", "aid", 2)["error"] == "success" and prop("aid") == 2)
+        step("external subtitle", cmd("set_property", "sid", external[0]["id"] if external else 1)["error"] == "success")
+        step("subtitles off", cmd("set_property", "sid", "no")["error"] == "success")
         # every geometry / subtitle-style value the app can apply
         rejected = []
         for opts in app_options:
@@ -222,7 +238,7 @@ def ipc_session(mpv, path, app_options):
                     rejected.append("%s=%s" % (k, v))
         if rejected:
             print("      rejected: %s" % rejected[:6])
-        ok &= not rejected
+        step("option values", not rejected)
         cmd("quit")
     except Exception as e:   # noqa: BLE001
         print("      IPC session failed: %s" % e)
