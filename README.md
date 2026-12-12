@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><strong>Download V7 Player Lite (free)</strong></a>
-  · <a href="https://www.patreon.com/V7Player/posts/v7-player-178023646"><strong>V7 Player Premium on Patreon</strong></a>
+  · <a href="https://www.patreon.com/V7Player/posts/v7-player-178023646"><strong>V7 Player Premium on Patreon</strong></a> (Christmas &amp; New Year special: $4.99 through December 31, 2026)
   · <a href="../../issues">Report a bug</a>
 </p>
 
@@ -60,12 +60,12 @@ known limitations.
 ## Lite and Premium
 
 <p align="center">
-  <img src="docs/screenshots/1.0.0/lite-vs-premium.png" alt="V7 Player Lite is free; V7 Player Premium is a one-time purchase of 9.99 US dollars" width="100%">
+  <img src="docs/screenshots/1.0.0/lite-vs-premium.png" alt="V7 Player Lite is free; V7 Player Premium is a one-time purchase: Holiday Launch Price 4.99 US dollars through December 31, 2026, 9.99 US dollars from January 1, 2027" width="100%">
 </p>
 
 | | **V7 Player Lite** | **V7 Player Premium** |
 |---|---|---|
-| Price | Free | $9.99, one-time |
+| Price | Free | **$4.99**, one-time: Holiday Launch Price through December 31, 2026 ($9.99 from January 1, 2027) |
 | Where | [GitHub Releases](../../releases/latest) | [Patreon](https://www.patreon.com/V7Player/posts/v7-player-178023646) |
 | Every source, Live TV, movies, series, Stremio, torrents, downloads, Local Media | ✓ | ✓ |
 | Hardware decoding, HDR tone mapping, subtitles, surround down-mix | ✓ | ✓ |
