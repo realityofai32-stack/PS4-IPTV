@@ -91,6 +91,7 @@ diagnostics-input/
 # release notes, the screenshots, and the build, editions and audit documents that README and NOTICE link to.
 /docs/*
 !/docs/SOURCE.txt
+!/docs/USER-GUIDE.md
 !/docs/releases/
 !/docs/screenshots/
 /docs/screenshots/*
